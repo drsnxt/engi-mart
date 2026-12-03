@@ -5,6 +5,12 @@ import { POST as sessionsPost } from "../src/app/api/sessions/route";
 import { GET as sessionGet, PATCH as sessionsPatch } from "../src/app/api/sessions/[viewId]/route";
 import { GET as runSheetGet } from "../src/app/api/sessions/[viewId]/run-sheet/route";
 import { POST as feedbackPost } from "../src/app/api/sessions/[viewId]/feedback/route";
+import { POST as planSelectionPost } from "../src/app/api/sessions/[viewId]/plan-selection/route";
+import { POST as subOverridePost } from "../src/app/api/sessions/[viewId]/substitution-override/route";
+import { getWorkspace } from "../src/server/workspace";
+import { db } from "../src/db";
+import { matchOverride, planSelection, priceObservation, shopListing, substitutionOverride } from "../src/db/schema";
+import { and, eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 
 describe("API Route Handlers Integration", () => {
@@ -213,5 +219,192 @@ describe("API Route Handlers Integration", () => {
     expect(feedbackRes.status).toBe(201);
     const feedbackData = await feedbackRes.json();
     expect(feedbackData.success).toBe(true);
+  });
+
+  it("Phase 2: enforces 401 on missing token, re-matches edited rows, resolves ambiguous parts with match_override, and computes compatibility warnings", async () => {
+    const createReq = new NextRequest("http://localhost:3000/api/sessions", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "bom",
+        title: "Phase 2 Edit & Compatibility Test",
+        rawText: "1x esp32\n1x 5V relay module",
+        budgetPaisa: 100000,
+      }),
+    });
+    const createRes = await sessionsPost(createReq);
+    expect(createRes.status).toBe(201);
+    const created = await createRes.json();
+    const { viewId, editToken } = created;
+
+    // 1. Missing X-Edit-Token -> 401
+    const missingTokenRes = await sessionsPatch(
+      new NextRequest(`http://localhost:3000/api/sessions/${viewId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ title: "No token" }),
+      }),
+      { params: Promise.resolve({ viewId }) }
+    );
+    expect(missingTokenRes.status).toBe(401);
+
+    // 2. Search for ESP32 30-pin variant and resolve the ambiguous row
+    const searchRes = await searchGet(
+      new NextRequest("http://localhost:3000/api/catalog/search?q=esp32-wroom-32-30pin")
+    );
+    const searchData = await searchRes.json();
+    const esp32VariantId = searchData.results[0].id as string;
+
+    const patchRes = await sessionsPatch(
+      new NextRequest(`http://localhost:3000/api/sessions/${viewId}`, {
+        method: "PATCH",
+        headers: { "x-edit-token": editToken },
+        body: JSON.stringify({
+          maxStops: 1,
+          items: [
+            {
+              id: created.items[0].id,
+              rawText: "1x esp32",
+              qty: 1,
+              matchedVariantId: esp32VariantId,
+              userConfirmed: true,
+            },
+            {
+              id: created.items[1].id,
+              rawText: "1x 5V relay module",
+              qty: 1,
+            },
+            {
+              rawText: "1x capacitive soil moisture sensor",
+              qty: 1,
+            },
+          ],
+        }),
+      }),
+      { params: Promise.resolve({ viewId }) }
+    );
+    expect(patchRes.status).toBe(200);
+    const patched = await patchRes.json();
+    expect(patched.session.maxStops).toBe(1);
+    expect(patched.items).toHaveLength(3);
+    expect(patched.items[0].matchedVariantId).toBe(esp32VariantId);
+    expect(patched.items[0].userConfirmed).toBe(true);
+    expect(patched.items[2].matchedVariantId).toBeTruthy();
+
+    // 3. Verify workspace computes LogicLevelRule warning (ESP32 3.3V + 5V relay) with fix suggestion
+    const workspace = await getWorkspace(viewId);
+    expect(workspace).not.toBeNull();
+    expect(workspace!.compatibilityWarnings.some((w) => w.rule === "LogicLevelRule")).toBe(true);
+    const logicWarning = workspace!.compatibilityWarnings.find((w) => w.rule === "LogicLevelRule");
+    expect(logicWarning?.fix?.variantId).toBeTruthy();
+
+    // 4. Verify match_override was recorded
+    const overrides = await db
+      .select()
+      .from(matchOverride)
+      .where(eq(matchOverride.sessionId, workspace!.session.id));
+    expect(overrides.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("Phase 3: records shop-specific feedback updating listing confidence, records plan_selection, and resolves substitutes with overrides", async () => {
+    const createRes = await sessionsPost(
+      new NextRequest("http://localhost:3000/api/sessions", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "bom",
+          title: "Phase 3 Loop Test",
+          rawText: "1x ESP32 DevKit (30-pin)\n1x 5V relay module",
+          budgetPaisa: 100000,
+        }),
+      })
+    );
+    expect(createRes.status).toBe(201);
+    const created = await createRes.json();
+    const { viewId } = created;
+
+    const wsInitial = await getWorkspace(viewId);
+    expect(wsInitial).not.toBeNull();
+    const espItem = wsInitial!.items[0];
+    const relayItem = wsInitial!.items[1];
+    expect(relayItem.substitutes.length).toBeGreaterThan(0);
+
+    // Pick a real shop carrying the ESP32 listing
+    const targetOffer = espItem.offers[0];
+    expect(targetOffer).toBeDefined();
+
+    // Submit feedback with explicit shopId and verify observation + listing update
+    const fbRes = await feedbackPost(
+      new NextRequest(`http://localhost:3000/api/sessions/${viewId}/feedback`, {
+        method: "POST",
+        body: JSON.stringify({
+          bomItemId: espItem.id,
+          shopId: targetOffer.shopId,
+          found: true,
+          pricePaidPaisa: 24500,
+          priceSentiment: "fair",
+          note: "Verified counter price",
+        }),
+      }),
+      { params: Promise.resolve({ viewId }) }
+    );
+    expect(fbRes.status).toBe(201);
+    const fbData = await fbRes.json();
+    expect(fbData.observationId).toBeTruthy();
+    expect(fbData.updatedListingConfidence).toBeGreaterThan(0);
+
+    const obsRows = await db
+      .select()
+      .from(priceObservation)
+      .where(
+        and(
+          eq(priceObservation.sessionId, wsInitial!.session.id),
+          eq(priceObservation.shopId, targetOffer.shopId)
+        )
+      );
+    expect(obsRows.length).toBeGreaterThanOrEqual(1);
+
+    const [updatedListing] = await db
+      .select()
+      .from(shopListing)
+      .where(eq(shopListing.id, targetOffer.id));
+    expect(updatedListing.pricePaisa).toBe(24500);
+    expect(updatedListing.source).toBe("student");
+
+    // Record plan selection
+    const planSelRes = await planSelectionPost(
+      new NextRequest(`http://localhost:3000/api/sessions/${viewId}/plan-selection`, {
+        method: "POST",
+        body: JSON.stringify({ planType: "cheapest" }),
+      }),
+      { params: Promise.resolve({ viewId }) }
+    );
+    expect(planSelRes.status).toBe(201);
+    const selRows = await db
+      .select()
+      .from(planSelection)
+      .where(eq(planSelection.sessionId, wsInitial!.session.id));
+    expect(selRows).toHaveLength(1);
+    expect(selRows[0].planType).toBe("cheapest");
+
+    // Record substitution override and verify allowSubstitutes workspace loads cleanly
+    const subTarget = relayItem.substitutes[0];
+    const subOverrideRes = await subOverridePost(
+      new NextRequest(`http://localhost:3000/api/sessions/${viewId}/substitution-override`, {
+        method: "POST",
+        body: JSON.stringify({
+          recommendedVariantId: subTarget.toVariantId,
+          chosenVariantId: relayItem.variant!.id,
+          reason: "Prefer original 5V relay",
+        }),
+      }),
+      { params: Promise.resolve({ viewId }) }
+    );
+    expect(subOverrideRes.status).toBe(201);
+    const subRows = await db
+      .select()
+      .from(substitutionOverride)
+      .where(eq(substitutionOverride.sessionId, wsInitial!.session.id));
+    expect(subRows).toHaveLength(1);
+
+    const wsWithSubs = await getWorkspace(viewId, { allowSubstitutes: true });
+    expect(wsWithSubs?.allowSubstitutes).toBe(true);
   });
 });
