@@ -1,25 +1,40 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRight, ClipboardList, Lightbulb, RotateCcw } from "lucide-react";
-import { starterChips } from "@/lib/mock-data";
-
-const EXAMPLE_BOM = `1x ESP32 DevKit (30-pin)
-1x capacitive soil moisture sensor
-1x 5V relay module
-1x 3–6V submersible pump
-2m silicone tubing, 6mm ID
-40x jumper wires, male–male
-1x 5V 2A DC adapter`;
-
-const BOARDS = ["ESP32 DevKit", "Arduino Uno", "Raspberry Pi Pico", "Not sure yet"];
+import { starterChips, ideaStarterChips } from "@/lib/mock-data";
 
 function deriveSessionTitle(
   mode: "paste" | "idea",
-  ideaText: string
+  ideaText: string,
+  pasteText: string,
+  activeChipId: string | null
 ): string {
-  if (mode === "paste") return "SP Road parts list";
+  if (mode === "paste") {
+    if (activeChipId) {
+      const chip = starterChips.find((c) => c.id === activeChipId);
+      if (chip) return `${chip.label} BOM`;
+    }
+    const lines = pasteText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) return "Parts List BOM";
+    const firstPart = lines[0]
+      .replace(/^\d+\s*[x×*]?\s*/i, "")
+      .replace(/^[\d.]+\s*(m|metres?|meters?|pcs?)\s+/i, "")
+      .trim()
+      .slice(0, 42);
+    if (!firstPart) return "Parts List BOM";
+    return lines.length > 1 ? `${firstPart} + ${lines.length - 1} more` : firstPart;
+  }
+
+  if (mode === "idea" && activeChipId) {
+    const ideaChip = ideaStarterChips.find((c) => c.id === activeChipId);
+    if (ideaChip) return `${ideaChip.label} BOM`;
+  }
 
   const words = ideaText
     .replace(/\s+/g, " ")
@@ -34,47 +49,88 @@ function deriveSessionTitle(
     )
     .filter(Boolean);
 
-  if (words.length === 0) return "Project parts list";
+  if (words.length === 0) return "Project BOM";
 
   const title = words
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(" ")
     .slice(0, 80);
 
-  return title || "Project parts list";
+  return title || "Project BOM";
 }
 
 export function StartForm() {
   const router = useRouter();
   const [mode, setMode] = useState<"paste" | "idea">("paste");
-  const [pasteText, setPasteText] = useState(EXAMPLE_BOM);
+  const [pasteText, setPasteText] = useState("");
   const [ideaText, setIdeaText] = useState("");
-  const [board, setBoard] = useState(BOARDS[0]);
-  const [loadedExample, setLoadedExample] = useState(true);
+  const [budgetInr, setBudgetInr] = useState("");
   const [activeChip, setActiveChip] = useState<string | null>(null);
-  const [announcement, setAnnouncement] = useState("Example BOM loaded.");
+  const [announcement, setAnnouncement] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [signedIn, setSignedIn] = useState(false);
+
+  useEffect(() => {
+    async function checkAuth() {
+      try {
+        const res = await fetch("/api/auth/me", { cache: "no-store" });
+        const data = await res.json().catch(() => null);
+        setSignedIn(Boolean(res.ok && data?.user));
+      } catch {
+        setSignedIn(false);
+      }
+    }
+    void checkAuth();
+    window.addEventListener("engi-mart:auth-change", checkAuth);
+    return () => window.removeEventListener("engi-mart:auth-change", checkAuth);
+  }, []);
 
   function chooseStarter(chip: (typeof starterChips)[number]) {
     setMode("paste");
     setPasteText(chip.text);
-    setLoadedExample(true);
     setActiveChip(chip.id);
-    setAnnouncement(`${chip.label} example loaded. Demo only.`);
+    setError(null);
+    setAnnouncement(`${chip.label} template loaded.`);
   }
 
-  function clearExample() {
+  function chooseIdeaStarter(chip: (typeof ideaStarterChips)[number]) {
+    setMode("idea");
+    setIdeaText(chip.text);
+    setActiveChip(chip.id);
+    setError(null);
+    setAnnouncement(`${chip.label} idea template loaded.`);
+  }
+
+  function clearForm() {
     setPasteText("");
     setIdeaText("");
-    setLoadedExample(false);
     setActiveChip(null);
-    setAnnouncement("Example cleared. Enter your own parts list.");
+    setError(null);
+    setAnnouncement("Input cleared.");
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting) return;
+
+    const trimmedPaste = pasteText.trim();
+    const trimmedIdea = ideaText.trim();
+    if (mode === "paste" && !trimmedPaste) {
+      setError("Paste at least one component line or choose a starter template below.");
+      return;
+    }
+    if (mode === "idea" && !trimmedIdea) {
+      setError("Describe what you are building so AI can draft a parts list.");
+      return;
+    }
+
+    const parsedBudget = budgetInr.trim() ? Number(budgetInr.trim()) : undefined;
+    if (parsedBudget !== undefined && (!Number.isFinite(parsedBudget) || parsedBudget <= 0)) {
+      setError("Budget must be a positive rupee amount, or leave it blank.");
+      return;
+    }
+
     setSubmitting(true);
     setError(null);
 
@@ -84,10 +140,10 @@ export function StartForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: mode === "paste" ? "bom" : "idea",
-          rawText: pasteText,
-          idea: ideaText,
-          title: deriveSessionTitle(mode, ideaText),
-          budget: 1500,
+          rawText: trimmedPaste,
+          idea: trimmedIdea,
+          title: deriveSessionTitle(mode, trimmedIdea, trimmedPaste, activeChip),
+          ...(parsedBudget ? { budget: Math.round(parsedBudget) } : {}),
           maxStops: 2,
         }),
       });
@@ -101,6 +157,17 @@ export function StartForm() {
       }
 
       window.localStorage.setItem(`engi-mart:edit:${payload.viewId}`, payload.editToken);
+      window.localStorage.setItem("engi-mart:active-bin", payload.viewId);
+      if (payload.ai?.fallbackReason) {
+        try {
+          window.sessionStorage.setItem(
+            `engi-mart:ai-notice:${payload.viewId}`,
+            payload.ai.fallbackReason
+          );
+        } catch {
+          // Ignore storage errors in restricted browsing modes
+        }
+      }
       router.push(`/b/${payload.viewId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not build the bench sheet. Try again.");
@@ -118,10 +185,13 @@ export function StartForm() {
           aria-selected={mode === "paste"}
           aria-controls="panel-paste"
           className="tab"
-          onClick={() => setMode("paste")}
+          onClick={() => {
+            setMode("paste");
+            setError(null);
+          }}
         >
           <ClipboardList size={15} aria-hidden="true" />
-          Paste BOM
+          Enter parts list
         </button>
         <button
           type="button"
@@ -130,7 +200,10 @@ export function StartForm() {
           aria-selected={mode === "idea"}
           aria-controls="panel-idea"
           className="tab"
-          onClick={() => setMode("idea")}
+          onClick={() => {
+            setMode("idea");
+            setError(null);
+          }}
         >
           <Lightbulb size={15} aria-hidden="true" />
           Describe idea
@@ -141,7 +214,7 @@ export function StartForm() {
         {mode === "paste" ? (
           <div role="tabpanel" id="panel-paste" aria-labelledby="tab-paste">
             <p className="form-hint" id="paste-hint">
-              Paste from a lab manual, WhatsApp, or a GitHub README. One part per line.
+              Enter or paste the components you need (one per line) to check Bengaluru store prices.
             </p>
             <textarea
               className="form-textarea"
@@ -149,102 +222,130 @@ export function StartForm() {
               value={pasteText}
               onChange={(event) => {
                 setPasteText(event.target.value);
-                setLoadedExample(false);
                 setActiveChip(null);
+                if (error) setError(null);
               }}
-              placeholder={"1x ESP32\n2x SG90 servo\n1x 5V relay\n..."}
+              placeholder={
+                "e.g. 1x ESP32 DevKit (30-pin)\n2x 220 Ohm resistors, 2m hookup wire..."
+              }
               spellCheck={false}
             />
           </div>
         ) : (
           <div role="tabpanel" id="panel-idea" aria-labelledby="tab-idea">
             <p className="form-hint" id="idea-hint">
-              Describe the build. We'll map it to a starter BOM — you review every row.
+              Describe your project — AI generates an electronics BOM grounded against local Bengaluru stock.
             </p>
             <textarea
               className="form-textarea"
               aria-labelledby="idea-hint"
               value={ideaText}
-              onChange={(event) => setIdeaText(event.target.value)}
-              placeholder={"e.g. A balcony plant watering rig on ESP32.\nOne soil sensor, a small pump, and a 5 V supply.\nNeeds to run from a power bank."}
+              onChange={(event) => {
+                setIdeaText(event.target.value);
+                setActiveChip(null);
+                if (error) setError(null);
+              }}
+              placeholder={
+                "e.g. Balcony plant watering monitor using ESP32, soil sensor, mini pump..."
+              }
             />
           </div>
         )}
 
         <div className="form-row">
           <div className="field">
-            <label className="field-label" htmlFor="target-board">
-              Target board
+            <label className="field-label" htmlFor="target-budget">
+              Target budget (₹, optional)
             </label>
-            <select
-              id="target-board"
-              className="select"
-              value={board}
-              onChange={(event) => setBoard(event.target.value)}
-            >
-              {BOARDS.map((option) => (
-                <option key={option}>{option}</option>
-              ))}
-            </select>
+            <input
+              id="target-budget"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              step={1}
+              className="text-input"
+              value={budgetInr}
+              onChange={(event) => setBudgetInr(event.target.value)}
+              placeholder="e.g. 1500"
+            />
           </div>
           <div style={{ flex: "1 1 220px" }}>
             <p className="form-fineprint" style={{ paddingBottom: 3 }}>
-              No account needed. We'll keep the plan on a shareable link.
+              {signedIn ? (
+                <>
+                  Saved automatically to{" "}
+                  <Link href="/bins" className="text-link">
+                    your BOMs
+                  </Link>
+                  .
+                </>
+              ) : (
+                <>
+                  <Link href="/login" className="text-link">
+                    Sign in
+                  </Link>{" "}
+                  to save and manage BOMs across devices.
+                </>
+              )}
             </p>
           </div>
         </div>
 
         <div className="starter-row">
           <div className="starter-label">
-            <span className="eyebrow">RVCE starters</span>
+            <span className="eyebrow">Quick templates</span>
             <span className="mono" style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
-              3 TEMPLATES
+              {mode === "idea" ? "3 AI PROMPTS" : "3 STARTERS"}
             </span>
           </div>
           <div className="starter-chips">
-            {starterChips.map((chip) => (
-              <button
-                type="button"
-                key={chip.id}
-                className="chip"
-                data-active={activeChip === chip.id}
-                onClick={() => chooseStarter(chip)}
-                aria-pressed={activeChip === chip.id}
-                title={chip.detail}
-              >
-                {chip.label}
-                <small aria-hidden="true">↗</small>
-              </button>
-            ))}
+            {mode === "idea"
+              ? ideaStarterChips.map((chip) => (
+                  <button
+                    type="button"
+                    key={chip.id}
+                    className="chip"
+                    data-active={activeChip === chip.id}
+                    onClick={() => chooseIdeaStarter(chip)}
+                    aria-pressed={activeChip === chip.id}
+                    title={chip.detail}
+                  >
+                    {chip.label}
+                    <small aria-hidden="true">↗</small>
+                  </button>
+                ))
+              : starterChips.map((chip) => (
+                  <button
+                    type="button"
+                    key={chip.id}
+                    className="chip"
+                    data-active={activeChip === chip.id}
+                    onClick={() => chooseStarter(chip)}
+                    aria-pressed={activeChip === chip.id}
+                    title={chip.detail}
+                  >
+                    {chip.label}
+                    <small aria-hidden="true">↗</small>
+                  </button>
+                ))}
           </div>
         </div>
-
-        {loadedExample ? (
-          <div className="example-note" role="status">
-            <span className="tag">Example BOM loaded</span>
-            <span>Example parts for a plant monitor. Edit the text before building.</span>
-            <button type="button" className="text-link" onClick={clearExample}>
-              Clear table
-            </button>
-          </div>
-        ) : null}
 
         <div className="form-actions">
           <button type="submit" className="btn btn-primary" disabled={submitting}>
             {submitting
-              ? "Building bench sheet…"
+              ? "Building BOM plan…"
               : mode === "paste"
                 ? "Build bench sheet"
-                : "Draft a bench sheet"}
+                : "Draft BOM with AI"}
             <ArrowRight size={15} aria-hidden="true" />
           </button>
-          <button type="button" className="btn btn-quiet" onClick={clearExample} disabled={submitting}>
-            <RotateCcw size={14} aria-hidden="true" />
-            Reset example
-          </button>
-          <p className="form-fineprint">
-            Creates a read-only share link. No account needed. Estimates, not shop quotes.
-          </p>
+          {(pasteText || ideaText) ? (
+            <button type="button" className="btn btn-quiet" onClick={clearForm} disabled={submitting}>
+              <RotateCcw size={14} aria-hidden="true" />
+              Clear
+            </button>
+          ) : null}
         </div>
         {error ? (
           <p

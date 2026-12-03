@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import Script from "next/script";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import "./globals.css";
 import { SiteHeader } from "@/components/site-header";
@@ -24,11 +23,11 @@ const plexMono = IBM_Plex_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "ENGI-MART — SP Road, optimized.",
+    default: "ENGI-MART — Bengaluru electronics, optimized.",
     template: "%s · ENGI-MART",
   },
   description:
-    "Turn a parts list into a verified, optimized SP Road purchase plan. RVCE pilot — demo build.",
+    "Turn a parts list into a verified Bengaluru purchase plan with regional store maps, saved bins, and live shop listings.",
   robots: {
     index: false,
     follow: false,
@@ -40,7 +39,11 @@ const themeBootScript = `
   try {
     var saved = localStorage.getItem("engi-mart:theme");
     var dark = saved === "dark" || (!saved && window.matchMedia("(prefers-color-scheme: dark)").matches);
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    var theme = dark ? "dark" : "light";
+    var root = document.documentElement;
+    root.dataset.theme = theme;
+    root.style.colorScheme = theme;
+    root.style.backgroundColor = dark ? "#090d16" : "#f8fafc";
   } catch (error) {
     document.documentElement.dataset.theme = "light";
   }
@@ -54,12 +57,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       suppressHydrationWarning
       className={`${plexSans.variable} ${plexMono.variable} h-full antialiased`}
     >
+      <head>
+        <meta name="color-scheme" content="light dark" />
+        <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+      </head>
       <body className="flex min-h-full flex-col">
-        <Script
-          id="theme-boot"
-          strategy="beforeInteractive"
-          dangerouslySetInnerHTML={{ __html: themeBootScript }}
-        />
         <SiteHeader />
         <main className="flex-1">{children}</main>
         <SiteFooter />

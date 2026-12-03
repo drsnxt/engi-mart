@@ -364,6 +364,27 @@ export const starterChips = [
   },
 ] as const;
 
+export const ideaStarterChips = [
+  {
+    id: "idea-plant",
+    label: "Auto plant waterer",
+    detail: "ESP32 + soil sensor + relay pump + OLED",
+    text: "Automated balcony plant watering system with ESP32, capacitive soil moisture sensor, mini water pump with silicone tubing, 3.3V relay control, 5V power supply, and a small OLED display.",
+  },
+  {
+    id: "idea-linebot",
+    label: "Line-following robot",
+    detail: "Motors + IR line sensors + driver + battery",
+    text: "Two-wheel line-following robot car with IR line tracking sensors, dual H-bridge motor driver, two BO gear motors with wheels, microcontroller, and rechargeable battery pack.",
+  },
+  {
+    id: "idea-climate",
+    label: "Climate & air alert",
+    detail: "ESP32 + BME280 + OLED + buzzer",
+    text: "Wi-Fi indoor room climate and pressure monitor on ESP32 using a BME280 sensor, 0.96 inch I2C OLED display, status LED, buzzer alert, and 5V power supply.",
+  },
+] as const;
+
 export function inr(value: number) {
   return `₹${value.toLocaleString("en-IN")}`;
 }

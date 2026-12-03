@@ -4,7 +4,7 @@ import { ArrowLeft } from "lucide-react";
 
 export const metadata: Metadata = {
   title: "Legal",
-  description: "Legal notes, safety warnings, privacy and corrections for the ENGI-MART demo.",
+  description: "Legal notes, safety warnings, privacy and corrections for ENGI-MART.",
 };
 
 export default function LegalPage() {
@@ -18,31 +18,31 @@ export default function LegalPage() {
       </p>
       <h1 className="page-title">Estimates, safety, corrections.</h1>
       <p className="lede">
-        ENGI-MART is an independent student project. This demo is a planning aid, not a shop,
-        marketplace, broker or authority on component authenticity.
+        ENGI-MART is an independent student project and local planning aid — not a shop,
+        marketplace, broker, or authority on component authenticity.
       </p>
-      <p className="read-meta">LAST UPDATED · 22 OCT 2026 · DEMO BUILD</p>
+      <p className="read-meta">BENGALURU ELECTRONICS CORRIDORS</p>
 
       <div className="read-note">
-        Every shop, price, phone number, stall and observation in this build is demo data.
-        Nothing here is a real offer or a claim about a real merchant.
+        Listings combine seeded Bengaluru shop baselines, shopkeeper updates, and student feedback.
+        Prices are planning estimates, not binding quotes or stock reservations.
       </div>
 
       <section className="read-section">
         <h2>No affiliation</h2>
         <p>
-          ENGI-MART is not affiliated with RV College of Engineering administration, SP Road
-          merchants, component manufacturers or online marketplaces. The RVCE reference
-          describes the intended pilot audience only.
+          ENGI-MART is not affiliated with any university administration, local merchants,
+          component manufacturers, or online marketplaces.
         </p>
       </section>
 
       <section className="read-section">
         <h2>Prices are estimates</h2>
         <p>
-          Price bands and totals are student-reported or illustrative estimates. They are not
-          quotations, reservations or guarantees of stock. Shops may charge more, less, or not
-          stock an item. Confirm the part, specification and price before paying.
+          Price bands and totals are derived from audited baselines, retailer portal updates,
+          and student observations. They are not quotations, reservations or guarantees of
+          stock. Shops may charge more, less, or run out of an item. Confirm the part,
+          specification and price before paying.
         </p>
       </section>
 
@@ -63,32 +63,37 @@ export default function LegalPage() {
       <section className="read-section">
         <h2>Clones and authenticity</h2>
         <p>
-          SP Road stocks original, licensed and clone parts. ENGI-MART does not certify
+          Local electronics shops stock original, licensed and clone parts. ENGI-MART does not certify
           authenticity. Check markings, ratings, pinouts and manufacturer documentation.
           “Pin-compatible” does not mean “identical” in every respect.
         </p>
       </section>
 
       <section className="read-section">
-        <h2>Privacy</h2>
+        <h2>Privacy &amp; accounts</h2>
         <p>
-          This demo has no accounts, no analytics and no server-side BOM storage. Text you type
-          into the start form stays in your browser and is not submitted. A production pilot
-          would store only what is needed to render and share a plan, with an accessible privacy
-          note and a deletion route.
+          ENGI-MART stores only the account details (name, email, hashed password, role),
+          saved BOM bins, retailer store listings, and post-trip price feedback needed to run
+          the planner. Edit tokens and run-sheet check states are also kept locally in your
+          browser&apos;s <span className="mono">localStorage</span>.
         </p>
         <p>
-          Share links to plans are intended to be public read-only. Do not put personal,
-          sensitive or exam-related information in a shared BOM.
+          Shared <span className="mono">/b/&lt;viewId&gt;</span> links are publicly readable so
+          teammates can view a plan. Do not put personal, sensitive or exam-related
+          information inside a BOM title or item note.
         </p>
       </section>
 
       <section className="read-section">
         <h2>Corrections and removal</h2>
         <p>
-          If a production listing names a merchant incorrectly, or if you are a merchant who
-          wants a listing corrected or removed, a correction contact will be published before
-          the pilot. This demo contains no real merchant claims to correct.
+          Store owners can claim and update their own shop profile, coordinates, stock
+          status, and prices directly through the{" "}
+          <Link href="/retailer" className="text-link">
+            Retailer portal
+          </Link>
+          . If a listing or store entry is inaccurate and needs manual removal, contact the
+          pilot maintainers via the repository.
         </p>
       </section>
 
@@ -97,6 +102,7 @@ export default function LegalPage() {
         <ul>
           <li>IBM Plex Sans and IBM Plex Mono — SIL Open Font License.</li>
           <li>Lucide icons — ISC License.</li>
+          <li>Leaflet &amp; OpenStreetMap map tiles — BSD-2-Clause / ODbL contributors.</li>
           <li>Component datasheets and trademarks belong to their respective owners.</li>
         </ul>
       </section>

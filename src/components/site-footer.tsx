@@ -10,16 +10,16 @@ export function SiteFooter() {
             <Wordmark />
           </div>
           <p className="footer-note" style={{ marginTop: 9 }}>
-            Independent RVCE student pilot for SP Road, Bengaluru. Demo build — all prices,
-            shops and observations are illustrative, not live shop quotes. Confirm stock and
-            price before you travel.
+            Bengaluru electronics discovery, BOM optimization, and local store routing.
+            Confirm availability and final counter price before paying.
           </p>
         </div>
         <nav className="footer-links" aria-label="Footer">
           <Link href="/">Start</Link>
-          <Link href="/b/demo">Example bench sheet</Link>
-          <Link href="/b/demo/plans">Plans</Link>
-          <Link href="/b/demo/run">Run sheet</Link>
+          <Link href="/catalog">Catalog</Link>
+          <Link href="/stores">Stores</Link>
+          <Link href="/bins">Saved BOMs</Link>
+          <Link href="/retailer">Retailer portal</Link>
           <Link href="/method">Method</Link>
           <Link href="/legal">Legal</Link>
         </nav>

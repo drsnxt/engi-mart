@@ -7,6 +7,8 @@ export function ThemeToggle() {
     const root = document.documentElement;
     const next = root.dataset.theme === "dark" ? "light" : "dark";
     root.dataset.theme = next;
+    root.style.colorScheme = next;
+    root.style.backgroundColor = next === "dark" ? "#090d16" : "#f8fafc";
     try {
       window.localStorage.setItem("engi-mart:theme", next);
     } catch {
