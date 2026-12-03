@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "../../../../db";
-import { bomSession, bomItem } from "../../../../db/schema";
+import { bomSession, bomItem, matchOverride, unmatchedQuery } from "../../../../db/schema";
 import { updateSessionSchema } from "../../../../lib/validation";
 import { verifyEditToken } from "../../../../lib/tokens";
-import { getSessionWithItemsAndPrices } from "../../../../db/queries";
+import { getCurrentUser } from "../../../../lib/auth";
+import { getFullCatalog, getSessionWithItemsAndPrices, matchCatalogVariant } from "../../../../db/queries";
 import { eq } from "drizzle-orm";
 
 export async function GET(
@@ -37,10 +38,11 @@ export async function PATCH(
   try {
     const { viewId } = await params;
     const editToken = req.headers.get("x-edit-token");
+    const currentUser = await getCurrentUser(req);
 
-    if (!editToken) {
+    if (!editToken && !currentUser) {
       return NextResponse.json(
-        { error: "Unauthorized: Missing X-Edit-Token header" },
+        { error: "Unauthorized: Missing X-Edit-Token header or login session" },
         { status: 401 }
       );
     }
@@ -59,9 +61,12 @@ export async function PATCH(
       );
     }
 
-    if (!verifyEditToken(editToken, session.editTokenHash)) {
+    const isTokenOwner = editToken ? verifyEditToken(editToken, session.editTokenHash) : false;
+    const isAccountOwner = Boolean(currentUser && session.userId === currentUser.id);
+
+    if (!isTokenOwner && !isAccountOwner) {
       return NextResponse.json(
-        { error: "Forbidden: Invalid edit token" },
+        { error: "Forbidden: Invalid edit token or account mismatch" },
         { status: 403 }
       );
     }
@@ -94,21 +99,95 @@ export async function PATCH(
 
     // Update items if provided
     if (items) {
-      // Delete existing and reinsert or update
-      await db.delete(bomItem).where(eq(bomItem.sessionId, session.id));
+      const existingById = new Map(session.items.map((it) => [it.id, it]));
+      const catalog = await getFullCatalog();
+      const overridesToInsert: Array<typeof matchOverride.$inferInsert> = [];
+      const unmatchedToInsert: Array<typeof unmatchedQuery.$inferInsert> = [];
 
-      if (items.length > 0) {
-        await db.insert(bomItem).values(
-          items.map((it, idx) => ({
+      const nextItems: Array<typeof bomItem.$inferInsert> = items.map((it, idx) => {
+        const prev = it.id ? existingById.get(it.id) : undefined;
+
+        // Explicit variant selection from disambiguation picker or manual override
+        if (it.matchedVariantId !== undefined) {
+          const confirmed = it.userConfirmed ?? Boolean(it.matchedVariantId);
+          if (
+            it.matchedVariantId &&
+            confirmed &&
+            prev?.matchedVariantId !== it.matchedVariantId
+          ) {
+            overridesToInsert.push({
+              sessionId: session.id,
+              rawText: it.rawText,
+              fromVariantId: prev?.matchedVariantId ?? null,
+              toVariantId: it.matchedVariantId,
+            });
+          }
+
+          return {
             sessionId: session.id,
             rawText: it.rawText,
             qty: it.qty,
-            matchedVariantId: it.matchedVariantId || null,
-            userConfirmed: it.userConfirmed ?? true,
-            note: it.note || null,
+            matchedVariantId: it.matchedVariantId,
+            matchConfidence: it.matchedVariantId ? "1.000" : null,
+            matchMethod: it.matchedVariantId
+              ? prev?.matchedVariantId === it.matchedVariantId
+                ? prev.matchMethod
+                : "manual"
+              : null,
+            userConfirmed: confirmed,
+            note: it.note ?? null,
             sortOrder: idx,
-          }))
-        );
+          };
+        }
+
+        // Preserve existing match when rawText is unchanged
+        if (prev && prev.rawText.trim() === it.rawText.trim()) {
+          return {
+            sessionId: session.id,
+            rawText: it.rawText,
+            qty: it.qty,
+            matchedVariantId: prev.matchedVariantId,
+            matchConfidence: prev.matchConfidence,
+            matchMethod: prev.matchMethod,
+            userConfirmed: Boolean(prev.userConfirmed),
+            note: it.note !== undefined ? it.note : prev.note,
+            sortOrder: idx,
+          };
+        }
+
+        // Re-run catalog matching for newly added or edited rawText rows
+        const match = matchCatalogVariant(it.rawText, catalog);
+        if (!match.variantId && match.method !== "ambiguous") {
+          unmatchedToInsert.push({
+            query: it.rawText,
+            source: session.mode,
+            sessionId: session.id,
+          });
+        }
+
+        return {
+          sessionId: session.id,
+          rawText: it.rawText,
+          qty: it.qty,
+          matchedVariantId: match.variantId,
+          matchConfidence: match.confidence ? match.confidence.toString() : null,
+          matchMethod: match.method,
+          userConfirmed: false,
+          note: it.note ?? match.reason ?? null,
+          sortOrder: idx,
+        };
+      });
+
+      await db.delete(bomItem).where(eq(bomItem.sessionId, session.id));
+
+      if (nextItems.length > 0) {
+        await db.insert(bomItem).values(nextItems);
+      }
+      if (overridesToInsert.length > 0) {
+        await db.insert(matchOverride).values(overridesToInsert).catch(() => {});
+      }
+      if (unmatchedToInsert.length > 0) {
+        await db.insert(unmatchedQuery).values(unmatchedToInsert).catch(() => {});
       }
     }
 
