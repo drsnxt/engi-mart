@@ -1,7 +1,6 @@
 import { chromium } from "playwright";
 
-const BASE = "http://localhost:3000";
-const CHROME = "/home/darshan/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome";
+const BASE = process.env.QA_BASE_URL || "http://localhost:3000";
 const VIEWPORTS = {
   desktop: { width: 1440, height: 900 },
   mobile: { width: 390, height: 844 },
@@ -11,9 +10,11 @@ const PAGES = [
   ["demo-workspace", "/b/demo"],
   ["demo-plans", "/b/demo/plans"],
   ["demo-run", "/b/demo/run"],
+  ["catalog", "/catalog"],
+  ["stores", "/stores"],
 ];
-const DYNAMIC_ID = "b_929b12dc99";
-const browser = await chromium.launch({ executablePath: CHROME });
+const DYNAMIC_ID = process.env.QA_DYNAMIC_ID || "b_929b12dc99";
+const browser = await chromium.launch();
 const result = { screenshots: [], overflows: [], smallText: [], errors: [] };
 
 async function inspect(page, label) {
