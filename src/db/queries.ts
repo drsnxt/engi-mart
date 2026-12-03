@@ -24,28 +24,47 @@ export interface CatalogVariantWithFamily {
   familyName: string;
   category: string;
   searchAliases: string[];
+  inStockShopCount: number;
 }
 
 export async function getFullCatalog(): Promise<CatalogVariantWithFamily[]> {
-  const rows = await db
-    .select({
-      id: componentVariant.id,
-      familyId: componentVariant.familyId,
-      canonicalSlug: componentVariant.canonicalSlug,
-      displayName: componentVariant.displayName,
-      mpn: componentVariant.mpn,
-      package: componentVariant.package,
-      packSize: componentVariant.packSize,
-      unitLabel: componentVariant.unitLabel,
-      specs: componentVariant.specs,
-      familyName: componentFamily.name,
-      category: componentFamily.category,
-      searchAliases: componentFamily.searchAliases,
-    })
-    .from(componentVariant)
-    .innerJoin(componentFamily, eq(componentVariant.familyId, componentFamily.id));
+  const [rows, listings] = await Promise.all([
+    db
+      .select({
+        id: componentVariant.id,
+        familyId: componentVariant.familyId,
+        canonicalSlug: componentVariant.canonicalSlug,
+        displayName: componentVariant.displayName,
+        mpn: componentVariant.mpn,
+        package: componentVariant.package,
+        packSize: componentVariant.packSize,
+        unitLabel: componentVariant.unitLabel,
+        specs: componentVariant.specs,
+        familyName: componentFamily.name,
+        category: componentFamily.category,
+        searchAliases: componentFamily.searchAliases,
+      })
+      .from(componentVariant)
+      .innerJoin(componentFamily, eq(componentVariant.familyId, componentFamily.id)),
+    db
+      .select({
+        variantId: shopListing.variantId,
+        stockStatus: shopListing.stockStatus,
+      })
+      .from(shopListing),
+  ]);
 
-  return rows;
+  const stockCounts = new Map<string, number>();
+  for (const l of listings) {
+    if (l.stockStatus !== "out") {
+      stockCounts.set(l.variantId, (stockCounts.get(l.variantId) ?? 0) + 1);
+    }
+  }
+
+  return rows.map((r) => ({
+    ...r,
+    inStockShopCount: stockCounts.get(r.id) ?? 0,
+  }));
 }
 
 export interface MatchResult {
@@ -67,18 +86,31 @@ export function matchCatalogVariant(
     }
   }
 
-  let text = rawText.toLowerCase().trim();
-  // Strip leading/trailing quantity prefixes like "1x", "40x", "2 pcs", "qty 2"
-  text = text.replace(/^(\d+\s*x|\d+\s*(?:pcs|nos|pieces|m\b)|qty[:=]?\s*\d+)\s+/i, "");
-  text = text.replace(/\s+(x\s*\d+|\d+\s*(?:pcs|nos|pieces)|qty[:=]?\s*\d+)$/i, "");
+  let text = rawText
+    .toLowerCase()
+    .replace(/^[-*•\u2022]+\s+/, "")
+    .replace(/^(?:\[\s*[x ]?\s*\]\s*)+/i, "")
+    .replace(/^\d+\s*[.)]\s+/, "")
+    .replace(/[\u2013\u2014]/g, "-")
+    .replace(/[\u00D7]/g, "x")
+    .trim();
+  // Strip leading/trailing quantity or metre-length prefixes/suffixes
+  text = text.replace(
+    /^(?:\d+\s*x|\d+(?:\.\d+)?\s*(?:pcs|pc|nos|pieces|items|units?|packs?|m\b|metres?\b|meters?\b)|qty[:=]?\s*\d+)\s+/i,
+    ""
+  );
+  text = text.replace(
+    /[,\s]+(?:x\s*\d+|\d+(?:\.\d+)?\s*(?:pcs|pc|nos|pieces|items|units?|m\b|metres?\b|meters?\b)|qty[:=]?\s*\d+)$/i,
+    ""
+  );
 
   const normalizedText = text
+    .replace(/\b(\d+(?:\.\d+)?)\s*r\b/gi, "$1 ohm")
     .replace(/[^\w\s.-]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 
-  // 1. Ambiguity Guards for genuinely ambiguous generic queries
-  // Generic "soil sensor" / "soil moisture sensor" without variant specifier
+  // 1. Ambiguity Guards for genuinely under-specified / ambiguous generic queries
   if (
     normalizedText === "soil sensor" ||
     normalizedText === "soil moisture sensor" ||
@@ -92,7 +124,6 @@ export function matchCatalogVariant(
     };
   }
 
-  // Generic "esp32" / "esp 32" without variant specifier (devkit, 30-pin, 38-pin, cam, s3)
   if (
     normalizedText === "esp32" ||
     normalizedText === "esp-32" ||
@@ -104,6 +135,64 @@ export function matchCatalogVariant(
       confidence: 0.5,
       method: "ambiguous",
       reason: "Ambiguous: choose between 30-pin, 38-pin DevKit, or ESP32-CAM.",
+    };
+  }
+
+  if (normalizedText === "arduino" || normalizedText === "arduino board") {
+    return {
+      variantId: null,
+      confidence: 0.5,
+      method: "ambiguous",
+      reason: "Ambiguous: specify Arduino Uno R3 or Arduino Nano v3.0.",
+    };
+  }
+
+  if (
+    normalizedText === "relay" ||
+    normalizedText === "relay module" ||
+    normalizedText === "1ch relay" ||
+    normalizedText === "1 channel relay" ||
+    normalizedText === "1-channel relay"
+  ) {
+    return {
+      variantId: null,
+      confidence: 0.5,
+      method: "ambiguous",
+      reason: "Ambiguous voltage: specify 3.3V relay (ESP32) or 5V relay (Arduino/level-shifted).",
+    };
+  }
+
+  if (
+    normalizedText === "display" ||
+    normalizedText === "screen" ||
+    normalizedText === "lcd" ||
+    normalizedText === "lcd display"
+  ) {
+    return {
+      variantId: null,
+      confidence: 0.5,
+      method: "ambiguous",
+      reason: "Ambiguous display: choose 0.96\" I2C OLED, 16x2 I2C LCD, or 1.8\" SPI TFT.",
+    };
+  }
+
+  if (
+    normalizedText === "wire" ||
+    normalizedText === "wires" ||
+    normalizedText === "hookup wire" ||
+    normalizedText === "copper wire" ||
+    normalizedText === "connecting wire" ||
+    normalizedText === "connecting wires" ||
+    normalizedText === "jumper" ||
+    normalizedText === "jumper wire" ||
+    normalizedText === "dupont wire" ||
+    normalizedText === "dupont wires"
+  ) {
+    return {
+      variantId: null,
+      confidence: 0.5,
+      method: "ambiguous",
+      reason: "Specify connector type (Male-to-Male or Male-to-Female jumpers) or confirm part match.",
     };
   }
 
@@ -182,11 +271,38 @@ export function matchCatalogVariant(
     if (normalizedText.includes("tubing") && (vName.includes("tubing") || vSlug.includes("tubing"))) {
       score += 40;
     }
-    if ((normalizedText.includes("male-male") || normalizedText.includes("m-m") || normalizedText.includes("male to male")) && vSlug.includes("mm")) {
+    if (
+      (normalizedText.includes("male-male") ||
+        normalizedText.includes("male male") ||
+        normalizedText.includes("m-m") ||
+        normalizedText.includes("male to male")) &&
+      vSlug.includes("mm")
+    ) {
+      score += 60;
+    }
+    if (
+      (normalizedText.includes("male-female") ||
+        normalizedText.includes("male female") ||
+        normalizedText.includes("m-f") ||
+        normalizedText.includes("male to female")) &&
+      vSlug.includes("mf")
+    ) {
+      score += 60;
+    }
+    if (normalizedText.includes("jumper") && vSlug.startsWith("jumper-wires")) {
+      score += 25;
+    }
+    if (normalizedText.includes("breadboard") && vSlug.startsWith("breadboard")) {
       score += 40;
     }
     if (normalizedText.includes("adapter") && (vName.includes("adapter") || vSlug.includes("adapter"))) {
-      score += 40;
+      if (normalizedText.includes("9v") && vSlug.includes("9v")) {
+        score += 65;
+      } else if (normalizedText.includes("5v") && vSlug.includes("5v")) {
+        score += 65;
+      } else {
+        score += 40;
+      }
     }
     if (normalizedText.includes("5v") && normalizedText.includes("relay") && vSlug.includes("5v-1ch")) {
       score += 35;

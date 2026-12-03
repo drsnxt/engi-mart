@@ -4,7 +4,7 @@ const connectionString =
   process.env.DATABASE_URL_UNPOOLED ||
   process.env.DATABASE_URL ||
   process.env.NETLIFY_DATABASE_URL ||
-  "postgresql://postgres:postgres@localhost:5432/engimart";
+  "postgresql://engi:engi@localhost:5432/engi_mart";
 
 export default defineConfig({
   schema: "./src/db/schema.ts",

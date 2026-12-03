@@ -1,6 +1,12 @@
 export type StockStatus = "in_stock" | "low" | "out" | "unknown";
 
-export type SourceType = "audit" | "bill" | "student" | "shop_whatsapp" | "import";
+export type SourceType =
+  | "audit"
+  | "bill"
+  | "student"
+  | "shop_whatsapp"
+  | "shop_portal"
+  | "import";
 
 export interface PriceObservationInput {
   pricePaisa: number;
@@ -50,6 +56,17 @@ export interface CompatibilityViolation {
   componentB: string;
 }
 
+export interface CompatibilityFixSuggestion {
+  label: string;
+  variantId: string;
+  displayName: string;
+  rawText: string;
+}
+
+export interface WorkspaceCompatibilityWarning extends CompatibilityViolation {
+  fix?: CompatibilityFixSuggestion;
+}
+
 export interface CatalogVariant {
   id: string;
   familyId: string;
@@ -64,10 +81,13 @@ export interface CatalogVariant {
 export interface CatalogShop {
   id: string;
   name: string;
+  clusterId?: string | null;
   building?: string | null;
   floor?: string | null;
   stallNo?: string | null;
   phone?: string | null;
+  lat?: number | null;
+  lng?: number | null;
 }
 
 export interface ShopOffer {

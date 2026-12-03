@@ -2,6 +2,7 @@ import { ConfidenceResult, PriceObservationInput, SourceType } from "./types";
 
 export const SOURCE_WEIGHTS: Record<SourceType, number> = {
   audit: 1.0,
+  shop_portal: 0.9,
   bill: 0.8,
   shop_whatsapp: 0.7,
   student: 0.4,

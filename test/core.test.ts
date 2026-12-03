@@ -29,6 +29,29 @@ describe("ENGI-MART Core Algorithms & Rules", () => {
     const rounding2 = calculatePackRounding(14, 10);
     expect(rounding2.billablePacks).toBe(2);
     expect(rounding2.totalPiecesSupplied).toBe(20);
+
+    // Leading metre unit + en-dash normalization
+    const tubing = parseBomLine("2m silicone tubing, 6mm ID");
+    expect(tubing.qty).toBe(2);
+    expect(tubing.specHint).toContain("length: 2m");
+    const jumpers = parseBomLine("40x jumper wires, male–male");
+    expect(jumpers.qty).toBe(40);
+    expect(jumpers.cleanedText).toContain("male-male");
+
+    // Bullets, checkboxes, missing qty, ohm shorthand, wire gauge & trailing lengths
+    const messyList = parseBomInput([
+      "- [ ] ESP32 DevKit (30-pin)",
+      "2. 220R resistor",
+      "• 22 AWG hookup wire, 3m",
+      "1x 20cm jumper wires male-female",
+    ].join("\n"));
+    expect(messyList[0].qty).toBe(1);
+    expect(messyList[0].cleanedText).toBe("esp32 devkit");
+    expect(messyList[1].cleanedText).toBe("220 ohm resistor");
+    expect(messyList[2].qty).toBe(3);
+    expect(messyList[2].specHint).toContain("22 AWG");
+    expect(messyList[2].specHint).toContain("length: 3m");
+    expect(messyList[3].qty).toBe(1);
   });
 
   // Edge Case 2: Price confidence formula and 45-day stale cap
@@ -103,6 +126,90 @@ describe("ENGI-MART Core Algorithms & Rules", () => {
     const fullEvaluation = evaluateCompatibility([esp32, relay5v]);
     expect(fullEvaluation.length).toBeGreaterThan(0);
     expect(fullEvaluation.some((v) => v.rule === "LogicLevelRule")).toBe(true);
+  });
+
+  it("Edge Case 3b: never flags peripheral-to-peripheral buses/power supplies and clears logic errors when level shifter is present", () => {
+    const bom = [
+      {
+        id: "esp32-wroom-32-30pin",
+        name: "ESP32 DevKit (WROOM-32 30-pin)",
+        role: "mcu" as const,
+        specs: {
+          logic_v: 3.3,
+          supply_v: [3.0, 5.5] as [number, number],
+          peak_current_ma: 240,
+          regulator_max_ma: 500,
+          pins: 30,
+          interfaces: ["I2C", "SPI", "UART", "GPIO", "ADC"],
+        },
+      },
+      {
+        id: "soil-sensor-capacitive-v20",
+        name: "Capacitive Soil Moisture Sensor v2.0 (Waterproofed)",
+        role: "peripheral" as const,
+        specs: { logic_v: 3.3, supply_v: [3.3, 5.5] as [number, number], interfaces: ["ADC"] },
+      },
+      {
+        id: "temp-dht22",
+        name: "DHT22 / AM2302 High-Accuracy Sensor",
+        role: "peripheral" as const,
+        specs: { logic_v: 3.3, supply_v: [3.3, 6.0] as [number, number], peak_current_ma: 2, interfaces: ["GPIO"] },
+      },
+      {
+        id: "relay-1ch-5v",
+        name: "5V 1-Channel Relay Module (Optocoupler)",
+        role: "peripheral" as const,
+        specs: { logic_v: 5.0, supply_v: [4.5, 5.5] as [number, number], peak_current_ma: 80, interfaces: ["GPIO"] },
+      },
+      {
+        id: "lcd-16x2-i2c",
+        name: "16x2 Character LCD with I2C Backpack",
+        role: "peripheral" as const,
+        specs: { logic_v: 5.0, supply_v: [4.5, 5.5] as [number, number], interfaces: ["I2C"] },
+      },
+      {
+        id: "buck-lm2596-dc-dc",
+        name: "LM2596 Step-Down DC-DC Converter Module",
+        role: "power" as const,
+        specs: { output_v: 5.0, regulator_max_ma: 3000 },
+      },
+      {
+        id: "power-adapter-5v2a-dc",
+        name: "5V 2A DC Power Adapter (5.5/2.1mm)",
+        role: "power" as const,
+        specs: { output_v: 5.0, regulator_max_ma: 2000 },
+      },
+    ];
+
+    const violations = evaluateCompatibility(bom);
+    // Only the 2 real ESP32 <-> 5V logic mismatches remain; zero BusMatch/VoltageRange/PowerBudget false positives
+    expect(violations.filter((v) => v.rule !== "LogicLevelRule")).toHaveLength(0);
+    expect(violations.filter((v) => v.rule === "LogicLevelRule")).toHaveLength(2);
+
+    // Adding a 4-Ch logic level shifter clears the LogicLevelRule errors
+    const resolved = evaluateCompatibility([
+      ...bom,
+      {
+        id: "level-shifter-4ch-bss138",
+        name: "4-Channel Bidirectional Logic Level Shifter (3.3V–5V)",
+        role: "peripheral" as const,
+        specs: { interfaces: ["I2C", "GPIO"] },
+      },
+    ]);
+    expect(resolved).toHaveLength(0);
+
+    // Onboard MCU 3.3V LDO rail covers light 3.3V peripherals (like 3.3V relay) when MCU itself is validly powered
+    const mcuRailClean = evaluateCompatibility([
+      bom[0],
+      {
+        id: "relay-1ch-3v3",
+        name: "3.3V 1-Channel Relay Module",
+        role: "peripheral" as const,
+        specs: { logic_v: 3.3, supply_v: [3.0, 3.6] as [number, number], peak_current_ma: 70, interfaces: ["GPIO"] },
+      },
+      bom[6],
+    ]);
+    expect(mcuRailClean).toHaveLength(0);
   });
 
   // Edge Case 4: Over-budget basket produces deterministic value cuts
@@ -290,5 +397,139 @@ describe("ENGI-MART Core Algorithms & Rules", () => {
     const result = solveBasket(items, shops, offers);
     expect(result.fastest.shopIds).toEqual(["shop-gf"]);
     expect(result.fastest.walkingMinutes).toBeLessThan(8);
+  });
+
+  it("scopes plans to preferredClusterId and ignores LogicLevelRule for ADC-only sensors", () => {
+    const arduinoUno = {
+      id: "arduino-uno-r3-ch340",
+      name: "Arduino Uno R3 (CH340G Clone)",
+      role: "mcu" as const,
+      specs: { logic_v: 5.0, supply_v: [7.0, 12.0] as [number, number], regulator_max_ma: 800, interfaces: ["I2C", "SPI", "UART", "GPIO", "ADC"] },
+    };
+    const soilCap = {
+      id: "soil-sensor-capacitive-v12",
+      name: "Capacitive Soil Moisture Sensor v1.2",
+      role: "peripheral" as const,
+      specs: { logic_v: 3.3, supply_v: [3.3, 5.5] as [number, number], interfaces: ["ADC"] },
+    };
+    expect(checkLogicLevelCompatibility(arduinoUno, soilCap)).toBeNull();
+
+    const shops: CatalogShop[] = [
+      { id: "sw-shop", name: "SW Robotics", clusterId: "south-west", floor: "Ground floor", lat: 12.96, lng: 77.53 },
+      { id: "east-shop", name: "East Robotics", clusterId: "east", floor: "Ground floor", lat: 12.97, lng: 77.74 },
+    ];
+    const items: BomItemRequirement[] = [
+      { id: "item-1", rawText: "Uno", qty: 1, variantId: "v-uno" },
+    ];
+    const offers: ShopOffer[] = [
+      {
+        shopId: "sw-shop",
+        shopName: "SW Robotics",
+        variantId: "v-uno",
+        variantSlug: "uno",
+        displayName: "Uno",
+        isSubstitute: false,
+        unitPricePaisa: 41000,
+        packSize: 1,
+        packPricePaisa: 41000,
+        stockStatus: "in_stock",
+        confidence: 0.9,
+        assumedStock: false,
+      },
+      {
+        shopId: "east-shop",
+        shopName: "East Robotics",
+        variantId: "v-uno",
+        variantSlug: "uno",
+        displayName: "Uno",
+        isSubstitute: false,
+        unitPricePaisa: 38000,
+        packSize: 1,
+        packPricePaisa: 38000,
+        stockStatus: "in_stock",
+        confidence: 0.9,
+        assumedStock: false,
+      },
+    ];
+
+    const swResult = solveBasket(items, shops, offers, { preferredClusterId: "south-west" });
+    expect(swResult.fastest.shopIds).toEqual(["sw-shop"]);
+    expect(swResult.cheapest.shopIds).toEqual(["sw-shop"]);
+  });
+
+  it("emits over-budget warning plus drop_optional and substitute valueCuts when budget is exceeded", () => {
+    const shops: CatalogShop[] = [
+      { id: "shop-1", name: "Om Electronics", clusterId: "sp-road", floor: "Ground floor" },
+    ];
+    const items: BomItemRequirement[] = [
+      {
+        id: "bom-soil",
+        rawText: "Capacitive Soil Moisture Sensor v1.2",
+        qty: 1,
+        variantId: "v-cap",
+        allowedSubstituteIds: ["v-res"],
+      },
+      {
+        id: "bom-oled",
+        rawText: "0.96 inch OLED Display",
+        qty: 1,
+        variantId: "v-oled",
+        optional: true,
+      },
+    ];
+    const offers: ShopOffer[] = [
+      {
+        shopId: "shop-1",
+        shopName: "Om Electronics",
+        variantId: "v-cap",
+        variantSlug: "soil-sensor-capacitive-v12",
+        displayName: "Capacitive Soil Moisture Sensor v1.2",
+        isSubstitute: false,
+        unitPricePaisa: 9000,
+        packSize: 1,
+        packPricePaisa: 9000,
+        stockStatus: "in_stock",
+        confidence: 0.9,
+        assumedStock: false,
+      },
+      {
+        shopId: "shop-1",
+        shopName: "Om Electronics",
+        variantId: "v-res",
+        variantSlug: "soil-sensor-resistive-fc28",
+        displayName: "Resistive Soil Moisture Sensor FC-28",
+        isSubstitute: true,
+        unitPricePaisa: 4500,
+        packSize: 1,
+        packPricePaisa: 4500,
+        stockStatus: "in_stock",
+        confidence: 0.9,
+        assumedStock: false,
+      },
+      {
+        shopId: "shop-1",
+        shopName: "Om Electronics",
+        variantId: "v-oled",
+        variantSlug: "oled-096-i2c",
+        displayName: "0.96 inch I2C OLED Display",
+        isSubstitute: false,
+        unitPricePaisa: 19000,
+        packSize: 1,
+        packPricePaisa: 19000,
+        stockStatus: "in_stock",
+        confidence: 0.9,
+        assumedStock: false,
+      },
+    ];
+
+    const res = solveBasket(items, shops, offers, {
+      budgetPaisa: 20000, // ₹200 budget vs ₹280 basket
+      allowSubstitutes: false,
+    });
+
+    expect(res.cheapest.estimatedTotalPaisa).toBe(28000);
+    expect(res.cheapest.warnings.some((w) => w.includes("exceeds budget"))).toBe(true);
+    expect(res.cheapest.valueCuts.some((c) => c.type === "drop_optional" && c.savingsPaisa === 19000)).toBe(true);
+    expect(res.cheapest.valueCuts.some((c) => c.type === "substitute" && c.savingsPaisa === 4500)).toBe(true);
   });
 });

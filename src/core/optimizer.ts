@@ -12,6 +12,28 @@ import { calculatePackRounding } from "./normalize";
 export interface OptimizerOptions {
   budgetPaisa?: number | null;
   allowSubstitutes?: boolean;
+  preferredClusterId?: string | null;
+}
+
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function isCrossClusterRoute(shops: CatalogShop[]): boolean {
+  if (shops.length < 2) return false;
+  const c0 = shops[0].clusterId ?? "sp-road";
+  const c1 = shops[1].clusterId ?? "sp-road";
+  return c0 !== c1;
 }
 
 function estimateWalkingMinutes(shops: CatalogShop[]): number {
@@ -32,9 +54,27 @@ function estimateWalkingMinutes(shops: CatalogShop[]): number {
     return 3 + floorPenalty(shops[0].floor) + 2;
   }
 
-  // 2 shops: entrance (3 min) + shop1 floor + stall overhead (2 min) + transition (2 min) + shop2 floor + stall overhead (2 min)
   const fp1 = floorPenalty(shops[0].floor);
   const fp2 = floorPenalty(shops[1].floor);
+
+  // Cross-corridor trips require road/metro transit rather than SP Road walking
+  if (isCrossClusterRoute(shops)) {
+    const s1 = shops[0];
+    const s2 = shops[1];
+    let km = 8;
+    if (
+      typeof s1.lat === "number" &&
+      typeof s1.lng === "number" &&
+      typeof s2.lat === "number" &&
+      typeof s2.lng === "number"
+    ) {
+      km = haversineKm(s1.lat, s1.lng, s2.lat, s2.lng);
+    }
+    const transitMins = Math.min(60, Math.max(15, Math.round(10 + km * 2.5)));
+    return 3 + fp1 + 2 + transitMins + fp2 + 2;
+  }
+
+  // Same cluster / SP Road: entrance (3 min) + shop1 floor + stall overhead (2 min) + walk (2 min) + shop2 floor + stall overhead (2 min)
   return 3 + fp1 + 2 + 2 + fp2 + 2;
 }
 
@@ -46,15 +86,27 @@ export function solveBasket(
 ): SolveBasketResult {
   const allowSubstitutes = options.allowSubstitutes ?? false;
   const budgetPaisa = options.budgetPaisa ?? null;
+  const preferredCluster =
+    options.preferredClusterId && options.preferredClusterId !== "all"
+      ? options.preferredClusterId
+      : null;
 
-  // Filter out completely out-of-stock offers
-  const eligibleOffers = allOffers.filter((o) => o.stockStatus !== "out");
+  const clusterFilteredShops = preferredCluster
+    ? shops.filter((s) => (s.clusterId ?? "sp-road") === preferredCluster)
+    : shops;
+  const activeShops = clusterFilteredShops.length > 0 ? clusterFilteredShops : shops;
+  const activeShopIds = new Set(activeShops.map((s) => s.id));
 
-  const shopMap = new Map<string, CatalogShop>(shops.map((s) => [s.id, s]));
+  // Filter out completely out-of-stock offers and shops outside active corridor
+  const eligibleOffers = allOffers.filter(
+    (o) => o.stockStatus !== "out" && activeShopIds.has(o.shopId)
+  );
+
+  const shopMap = new Map<string, CatalogShop>(activeShops.map((s) => [s.id, s]));
 
   // Helper to generate combinations of shops up to size k
   const getSubsets = (k: number): string[][] => {
-    const shopIds = shops.map((s) => s.id);
+    const shopIds = activeShops.map((s) => s.id);
     const subsets: string[][] = [];
 
     // k=1
@@ -213,21 +265,74 @@ export function solveBasket(
           delta / 100
         ).toFixed(0)}.`
       );
+    }
 
-      // Value cut suggestions
-      // 1. Check if any item is marked optional
+    if (
+      budgetPaisa &&
+      (evalResult.totalEstimatedPaisa > budgetPaisa ||
+        evalResult.budgetUpperBoundPaisa > budgetPaisa)
+    ) {
+      const subsetSet = new Set(shopIds);
+
+      // 1. Drop optional add-on items marked [Optional]
       for (const alloc of evalResult.allocations) {
         const req = items.find((i) => i.id === alloc.bomItemId);
         if (req?.optional) {
           valueCuts.push({
             type: "drop_optional",
-            title: `Remove optional item: ${req.rawText}`,
+            title: `Drop optional ${req.rawText}`,
             savingsPaisa: alloc.totalCostPaisa,
             bomItemId: alloc.bomItemId,
-            tradeoff: "Eliminate nice-to-have component to meet budget.",
+            tradeoff: "Eliminate secondary add-on to bring total under budget.",
           });
         }
       }
+
+      // 2. Suggest cheaper compatible substitutes when exact parts exceed budget
+      if (!allowSubstitutes) {
+        for (const alloc of evalResult.allocations) {
+          if (alloc.isSubstitute) continue;
+          const req = items.find((i) => i.id === alloc.bomItemId);
+          if (!req?.allowedSubstituteIds || req.allowedSubstituteIds.length === 0) continue;
+
+          const subSet = new Set(req.allowedSubstituteIds);
+          const candidateSubs = eligibleOffers
+            .filter((o) => subSet.has(o.variantId))
+            .map((o) => {
+              const rounding = calculatePackRounding(req.qty, o.packSize);
+              const subCost = rounding.billablePacks * o.packPricePaisa;
+              return {
+                offer: o,
+                subCost,
+                inSelectedShop: subsetSet.has(o.shopId),
+              };
+            })
+            .filter((c) => c.subCost < alloc.totalCostPaisa)
+            .sort((a, b) => {
+              if (a.inSelectedShop !== b.inSelectedShop) {
+                return a.inSelectedShop ? -1 : 1;
+              }
+              return a.subCost - b.subCost;
+            });
+
+          const cheapestSub = candidateSubs[0];
+          if (cheapestSub) {
+            const savings = alloc.totalCostPaisa - cheapestSub.subCost;
+            valueCuts.push({
+              type: "substitute",
+              title: `Use ${cheapestSub.offer.displayName} instead of ${req.rawText}`,
+              savingsPaisa: savings,
+              bomItemId: alloc.bomItemId,
+              suggestedVariantId: cheapestSub.offer.variantId,
+              tradeoff: cheapestSub.inSelectedShop
+                ? "Compatible substitute stocked at your selected stop(s)."
+                : "Compatible substitute stocked locally (enable substitutes on Compare plans).",
+            });
+          }
+        }
+      }
+
+      valueCuts.sort((a, b) => b.savingsPaisa - a.savingsPaisa);
     }
 
     return {
@@ -346,8 +451,24 @@ export function solveBasket(
       }
       continue;
     }
-    if (res.totalEstimatedPaisa !== bestCheapestEval.totalEstimatedPaisa) {
-      if (res.totalEstimatedPaisa < bestCheapestEval.totalEstimatedPaisa) {
+    // Penalize cross-corridor 2-shop pairs slightly (~₹60 Bengaluru transit friction) so Cheapest avoids
+    // 25km cross-city trips for trivial ₹10 savings when single-corridor pairs cover the basket.
+    const CROSS_CORRIDOR_PENALTY_PAISA = 6000;
+    const currentShops = subset
+      .map((id) => shopMap.get(id))
+      .filter((s): s is CatalogShop => Boolean(s));
+    const bestShops = bestCheapestShopIds
+      .map((id) => shopMap.get(id))
+      .filter((s): s is CatalogShop => Boolean(s));
+    const currentEffectiveTotal =
+      res.totalEstimatedPaisa +
+      (isCrossClusterRoute(currentShops) ? CROSS_CORRIDOR_PENALTY_PAISA : 0);
+    const bestEffectiveTotal =
+      bestCheapestEval.totalEstimatedPaisa +
+      (isCrossClusterRoute(bestShops) ? CROSS_CORRIDOR_PENALTY_PAISA : 0);
+
+    if (currentEffectiveTotal !== bestEffectiveTotal) {
+      if (currentEffectiveTotal < bestEffectiveTotal) {
         bestCheapestEval = res;
         bestCheapestShopIds = subset;
       }

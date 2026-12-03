@@ -158,15 +158,87 @@ export const substitutionEdge = pgTable(
   ]
 );
 
-// 7. bom_session
+// 7. app_user (students & retailers)
+export const appUser = pgTable(
+  "app_user",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    passwordHash: text("password_hash").notNull(),
+    role: text("role").notNull().default("student"), // 'student' | 'retailer' | 'admin'
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("app_user_email_idx").on(table.email)]
+);
+
+export const authSession = pgTable(
+  "auth_session",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .references(() => appUser.id, { onDelete: "cascade" })
+      .notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("auth_session_token_idx").on(table.tokenHash),
+    index("auth_session_user_idx").on(table.userId),
+  ]
+);
+
+export const passwordResetToken = pgTable(
+  "password_reset_token",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .references(() => appUser.id, { onDelete: "cascade" })
+      .notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("password_reset_token_idx").on(table.tokenHash),
+    index("password_reset_user_idx").on(table.userId),
+  ]
+);
+
+export const shopMember = pgTable(
+  "shop_member",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    shopId: uuid("shop_id")
+      .references(() => shop.id, { onDelete: "cascade" })
+      .notNull(),
+    userId: uuid("user_id")
+      .references(() => appUser.id, { onDelete: "cascade" })
+      .notNull(),
+    role: text("role").notNull().default("owner"), // 'owner' | 'staff'
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("shop_member_shop_user_idx").on(table.shopId, table.userId),
+    index("shop_member_user_idx").on(table.userId),
+  ]
+);
+
+// 8. bom_session
 export const bomSession = pgTable(
   "bom_session",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     publicToken: text("public_token").notNull().unique(), // viewId
     editTokenHash: text("edit_token_hash").notNull(),
+    userId: uuid("user_id").references(() => appUser.id, { onDelete: "set null" }),
     title: text("title").notNull(),
     mode: text("mode").notNull().default("bom"), // 'bom' | 'idea'
+    status: text("status").notNull().default("draft"), // 'draft' | 'shopping' | 'bought'
+    isSaved: boolean("is_saved").notNull().default(false),
     budgetPaisa: integer("budget_paisa"),
     maxStops: integer("max_stops").notNull().default(2),
     walkingTolerance: text("walking_tolerance").notNull().default("normal"),
@@ -175,6 +247,7 @@ export const bomSession = pgTable(
   },
   (table) => [
     uniqueIndex("bom_session_token_idx").on(table.publicToken),
+    index("bom_session_user_idx").on(table.userId),
   ]
 );
 

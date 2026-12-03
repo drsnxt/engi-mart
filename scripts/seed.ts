@@ -11,12 +11,12 @@ import { sql } from "drizzle-orm";
 import { calculateConfidence } from "../src/core/confidence";
 
 async function main() {
-  console.log("Seeding ENGI-MART SP Road pilot data...");
+  console.log("Seeding ENGI-MART Bengaluru pilot data...");
 
   // Clear existing catalog data
   await db.execute(sql`TRUNCATE TABLE substitution_edge, price_observation, shop_listing, component_variant, component_family, shop CASCADE;`);
 
-  // 1. Seed 10 SP Road Shops
+  // 1. Seed 10 SP Road Central Shops + 19 Regional Bengaluru Corridor Shops
   const shopsData = [
     {
       name: "Om Electronics",
@@ -25,6 +25,9 @@ async function main() {
       floor: "1st floor",
       stallNo: "#14",
       phone: "+91 98450 12345",
+      lat: "12.963520",
+      lng: "77.581420",
+      openingHours: { monSat: "10:30-20:00", sun: "Closed" },
       categoryFocus: ["microcontrollers", "dev boards", "passives"],
     },
     {
@@ -34,6 +37,9 @@ async function main() {
       floor: "Ground floor",
       stallNo: "#3",
       phone: "+91 94480 23456",
+      lat: "12.963210",
+      lng: "77.582150",
+      openingHours: { monSat: "10:00-20:30", sun: "11:00-17:00" },
       categoryFocus: ["robotics", "sensors", "motors"],
     },
     {
@@ -43,6 +49,9 @@ async function main() {
       floor: "2nd floor",
       stallNo: "#22",
       phone: "+91 98860 34567",
+      lat: "12.963880",
+      lng: "77.581950",
+      openingHours: { monSat: "10:30-19:30", sun: "Closed" },
       categoryFocus: ["microcontrollers", "sensors", "displays"],
     },
     {
@@ -52,6 +61,9 @@ async function main() {
       floor: "Ground floor",
       stallNo: "#88",
       phone: "+91 99000 45678",
+      lat: "12.963390",
+      lng: "77.580860",
+      openingHours: { monSat: "10:00-20:00", sun: "Closed" },
       categoryFocus: ["passives", "tools", "relays", "power"],
     },
     {
@@ -61,6 +73,9 @@ async function main() {
       floor: "1st floor",
       stallNo: "#102",
       phone: null, // Adversarial: missing phone
+      lat: "12.964120",
+      lng: "77.581120",
+      openingHours: { monSat: "11:00-19:30", sun: "Closed" },
       categoryFocus: ["semiconductors", "ics", "clones"],
     },
     {
@@ -70,6 +85,9 @@ async function main() {
       floor: "2nd floor",
       stallNo: "#31",
       phone: "+91 94490 56789",
+      lat: "12.963560",
+      lng: "77.581490",
+      openingHours: { monSat: "10:30-20:00", sun: "Closed" },
       categoryFocus: ["robotics", "batteries", "cables"],
     },
     {
@@ -79,6 +97,9 @@ async function main() {
       floor: "Ground floor",
       stallNo: "#5",
       phone: "+91 98440 67890",
+      lat: "12.962890",
+      lng: "77.579980",
+      openingHours: { monSat: "10:00-20:00", sun: "Closed" },
       categoryFocus: ["vintage", "audio", "relays", "diodes"],
     },
     {
@@ -88,6 +109,9 @@ async function main() {
       floor: "3rd floor", // High floor penalty
       stallNo: "#41",
       phone: "+91 98455 78901",
+      lat: "12.963740",
+      lng: "77.582680",
+      openingHours: { monSat: "11:00-19:30", sun: "Closed" },
       categoryFocus: ["sensors", "clones", "bargain"],
     },
     {
@@ -97,6 +121,9 @@ async function main() {
       floor: "1st floor",
       stallNo: "#18",
       phone: "+91 97410 89012",
+      lat: "12.963240",
+      lng: "77.582210",
+      openingHours: { monSat: "10:30-20:00", sun: "Closed" },
       categoryFocus: ["iot", "modules", "batteries"],
     },
     {
@@ -106,7 +133,246 @@ async function main() {
       floor: "Ground floor",
       stallNo: "#12B",
       phone: "+91 99800 90123",
+      lat: "12.963460",
+      lng: "77.581760",
+      openingHours: { monSat: "10:00-20:30", sun: "11:00-16:00" },
       categoryFocus: ["sensors", "displays", "modules"],
+    },
+
+    // South-West Corridor (Mysore Rd / RR Nagar / Kengeri / Banashankari / Vijayanagar — RVCE, PESU, RNSIT)
+    {
+      name: "Probots Electronics",
+      clusterId: "south-west",
+      building: "Sai Plaza, 13th Cross, Nagarbhavi Ring Rd, Malagala",
+      floor: "1st floor",
+      stallNo: "#28-33",
+      phone: "+91 89298 39098",
+      lat: "12.977900",
+      lng: "77.516100",
+      openingHours: { monSat: "09:30-19:00", sun: "Closed" },
+      categoryFocus: ["robotics", "microcontrollers", "sensors", "iot", "motors"],
+    },
+    {
+      name: "Tenet Technetronics",
+      clusterId: "south-west",
+      building: "7th 'A' Main Rd, Opp. BBMP Pool, Hampi Nagar, Vijayanagar",
+      floor: "Ground floor",
+      stallNo: "#2514/U",
+      phone: "+91 80 2340 4924",
+      lat: "12.960900",
+      lng: "77.535800",
+      openingHours: { monSat: "09:30-18:30", sun: "Closed" },
+      categoryFocus: ["dev boards", "microcontrollers", "sensors", "robotics", "displays"],
+    },
+    {
+      name: "Ankith Electronics",
+      clusterId: "south-west",
+      building: "29th Cross, 7th Main Rd, Industrial Layout, Banashankari Stage II",
+      floor: "Ground floor",
+      stallNo: "#44",
+      phone: "+91 93437 51667",
+      lat: "12.924900",
+      lng: "77.566200",
+      openingHours: { monSat: "10:00-19:00", sun: "Closed" },
+      categoryFocus: ["passives", "power", "relays", "semiconductors", "cables"],
+    },
+    {
+      name: "Elcab Engineers",
+      clusterId: "south-west",
+      building: "VR Cinema Complex, Kengeri Main Rd, Mallathahalli",
+      floor: "Ground floor",
+      stallNo: "#34/4",
+      phone: "+91 80 2990 4554",
+      lat: "12.960300",
+      lng: "77.496700",
+      openingHours: { monSat: "09:30-18:30", sun: "Closed" },
+      categoryFocus: ["power", "relays", "passives", "batteries", "cables", "modules"],
+    },
+    {
+      name: "Darshan Electronics",
+      clusterId: "south-west",
+      building: "BEML 3rd Stage, Opp. Raghavendra Temple, RR Nagar",
+      floor: "Ground floor",
+      stallNo: "#214",
+      phone: null,
+      lat: "12.919600",
+      lng: "77.520200",
+      openingHours: { monSat: "10:00-20:30", sun: "Closed" },
+      categoryFocus: ["passives", "power", "sensors", "displays", "cables", "diodes"],
+    },
+
+    // South-East & EC Corridor (Jayanagar / BTM / Singasandra / Kasavanahalli — DSCE, IIIT-B, PES EC)
+    {
+      name: "Prakash Electronics",
+      clusterId: "south-east",
+      building: "8th E Main, Opp. Book Paradise, Jayanagar 4th Block",
+      floor: "Ground floor",
+      stallNo: null,
+      phone: null,
+      lat: "12.926570",
+      lng: "77.583500",
+      openingHours: { monSat: "10:00-20:30", sun: "Closed" },
+      categoryFocus: ["passives", "power", "relays", "cables", "semiconductors"],
+    },
+    {
+      name: "KiddyPi STEM & Robotics Lab",
+      clusterId: "south-east",
+      building: "MSR Complex, 39th Cross, 16th Main, 4th T Block, Jayanagar",
+      floor: "Ground floor",
+      stallNo: "#50/7",
+      phone: "+91 95131 26915",
+      lat: "12.925000",
+      lng: "77.595000",
+      openingHours: { monSat: "09:00-18:00", sun: "Closed" },
+      categoryFocus: ["microcontrollers", "dev boards", "sensors", "robotics", "motors", "displays"],
+    },
+    {
+      name: "Indus Technotronics",
+      clusterId: "south-east",
+      building: "8th Main, 14th Cross, NS Palya, BTM Layout 2nd Stage",
+      floor: "Ground floor",
+      stallNo: "#8",
+      phone: "+91 80 2678 1591",
+      lat: "12.910550",
+      lng: "77.605990",
+      openingHours: { monFri: "09:00-19:00", sat: "09:00-13:30", sun: "Closed" },
+      categoryFocus: ["semiconductors", "ics", "passives", "power", "relays"],
+    },
+    {
+      name: "Sharvi Electronics",
+      clusterId: "south-east",
+      building: "AECS Layout A Block, Singasandra (Near Electronic City)",
+      floor: "Ground floor",
+      stallNo: "#37/1",
+      phone: "+91 98862 12536",
+      lat: "12.886490",
+      lng: "77.649320",
+      openingHours: { monFri: "10:00-17:30", sat: "10:00-14:00", sun: "Closed" },
+      categoryFocus: ["microcontrollers", "iot", "sensors", "motors", "robotics", "batteries", "displays"],
+    },
+    {
+      name: "Nasare Electronics & Robotics",
+      clusterId: "south-east",
+      building: "P. Chandra Building, Amrita College Rd, Hosa Rd, Kasavanahalli",
+      floor: "Ground floor",
+      stallNo: "#74/2",
+      phone: "+91 99459 50073",
+      lat: "12.909330",
+      lng: "77.677410",
+      openingHours: { monSat: "10:00-19:00", sun: "Closed" },
+      categoryFocus: ["robotics", "motors", "sensors", "microcontrollers", "power", "cables"],
+    },
+
+    // North Corridor (Mathikere / Yeshwanthpur / Sanjayanagar / Kalyan Nagar / Yelahanka — IISc, MSRIT, BMSCE/NMIT)
+    {
+      name: "Classic Electronics",
+      clusterId: "north",
+      building: "Aishwarya Complex, M.S. Ramaiah Rd, Gokula 1st Stage, Mathikere",
+      floor: "Ground floor",
+      stallNo: "#6",
+      phone: "+91 80 2337 2187",
+      lat: "13.028900",
+      lng: "77.567400",
+      openingHours: { monSat: "09:30-21:00", sun: "09:30-21:00" },
+      categoryFocus: ["passives", "cables", "power", "sensors", "tools", "displays"],
+    },
+    {
+      name: "G.M. Electricals",
+      clusterId: "north",
+      building: "5th Cross Rd, K.N. Extension, Pampa Nagar, Yeshwanthpur",
+      floor: "Ground floor",
+      stallNo: "#203/6",
+      phone: "+91 80 2337 2684",
+      lat: "13.031700",
+      lng: "77.561800",
+      openingHours: { monSat: "09:00-18:30", sun: "Closed" },
+      categoryFocus: ["relays", "power", "cables", "passives", "batteries"],
+    },
+    {
+      name: "Spark Electronics",
+      clusterId: "north",
+      building: "Co-Star Hub, 1st Cross, AECS Layout 1st Stage, Sanjayanagar",
+      floor: "Ground floor",
+      stallNo: "#164",
+      phone: "+91 96202 01124",
+      lat: "13.035300",
+      lng: "77.577200",
+      openingHours: { monSat: "09:30-18:30", sun: "Closed" },
+      categoryFocus: ["microcontrollers", "dev boards", "sensors", "iot", "modules"],
+    },
+    {
+      name: "Robocraze",
+      clusterId: "north",
+      building: "4th G Street, Chelekare, Kalyan Nagar",
+      floor: "Ground floor",
+      stallNo: "#912/10",
+      phone: "+91 81230 57137",
+      lat: "13.028000",
+      lng: "77.639900",
+      openingHours: { monFri: "09:30-18:00", sat: "09:30-14:00", sun: "Closed" },
+      categoryFocus: ["robotics", "microcontrollers", "motors", "sensors", "batteries", "displays"],
+    },
+    {
+      name: "Centum Electronics (Yelahanka)",
+      clusterId: "north",
+      building: "KHB Industrial Area, Yelahanka New Town",
+      floor: "Ground floor",
+      stallNo: "#44",
+      phone: "+91 80 4143 6000",
+      lat: "13.107800",
+      lng: "77.578300",
+      openingHours: { monFri: "09:00-18:00", sat: "Closed", sun: "Closed" },
+      categoryFocus: ["semiconductors", "ics", "passives", "power", "modules"],
+    },
+
+    // East Corridor (Indiranagar / HAL LBS Nagar / Mahadevapura / Whitefield — CMRIT, MVJ, NHCE)
+    {
+      name: "SemiComponent",
+      clusterId: "east",
+      building: "6th Cross, 10th Main Rd, Indiranagar 2nd Stage",
+      floor: "Ground floor",
+      stallNo: "#799",
+      phone: "+91 82003 38240",
+      lat: "12.976000",
+      lng: "77.638000",
+      openingHours: { monFri: "10:00-19:00", sat: "09:00-15:00", sun: "Closed" },
+      categoryFocus: ["semiconductors", "sensors", "iot", "microcontrollers", "passives", "tools"],
+    },
+    {
+      name: "Campus Component (HAL)",
+      clusterId: "east",
+      building: "Mahaveer Sanctum, 7th Cross, LBS Nagar, HAL",
+      floor: "4th floor",
+      stallNo: "#411 B",
+      phone: "+91 97674 44555",
+      lat: "12.956900",
+      lng: "77.662500",
+      openingHours: { monFri: "09:30-18:30", sat: "09:30-14:00", sun: "Closed" },
+      categoryFocus: ["microcontrollers", "dev boards", "sensors", "robotics", "motors", "displays", "batteries"],
+    },
+    {
+      name: "Star Automations (Mahadevapura)",
+      clusterId: "east",
+      building: "Sparkling Nest Rd, Garudachar Palya, Mahadevapura",
+      floor: "Ground floor",
+      stallNo: "#40",
+      phone: "+91 97866 22233",
+      lat: "12.993800",
+      lng: "77.701800",
+      openingHours: { monSat: "09:00-18:00", sun: "Closed" },
+      categoryFocus: ["relays", "power", "motors", "cables", "passives"],
+    },
+    {
+      name: "RentAComponent",
+      clusterId: "east",
+      building: "Springseas Crosswinds, Hagadur Main Rd, Whitefield",
+      floor: "Ground floor",
+      stallNo: null,
+      phone: "+91 93801 18834",
+      lat: "12.965600",
+      lng: "77.743400",
+      openingHours: { monSat: "15:30-19:00", sun: "Closed" },
+      categoryFocus: ["microcontrollers", "sensors", "robotics", "motors", "cables", "batteries", "displays"],
     },
   ];
 
@@ -139,6 +405,10 @@ async function main() {
     { name: "Capacitor Assortment", category: "passive", description: "Electrolytic and ceramic capacitors", searchAliases: ["capacitor", "cap", "uf", "pf"] },
     { name: "LED Packs", category: "passive", description: "Standard 5mm through-hole LEDs", searchAliases: ["led", "leds", "light emitting diode"] },
     { name: "Breadboards & Jumpers", category: "consumable", description: "Solderless breadboards and DuPont wire ribbons", searchAliases: ["breadboard", "jumper wire", "jumpers", "dupont", "jumper wires male-male", "jumpers m-m", "jumper wires"] },
+    { name: "Logic Level Shifters", category: "passive", description: "Bidirectional 3.3V to 5V logic level converters", searchAliases: ["level shifter", "logic level converter", "bss138", "txs0108e", "3.3v to 5v"] },
+    { name: "Audio & Buzzers", category: "actuator", description: "Piezo buzzers and acoustic alert modules", searchAliases: ["buzzer", "piezo buzzer", "active buzzer", "piezo", "beeper"] },
+    { name: "Motion & Presence Sensors", category: "sensor", description: "Passive infrared (PIR) motion detection modules", searchAliases: ["pir", "pir sensor", "motion sensor", "hc-sr501", "pir motion sensor"] },
+    { name: "Potentiometers & Controls", category: "passive", description: "Rotary potentiometers and analog input knobs", searchAliases: ["potentiometer", "10k pot", "rotary pot", "knob"] },
   ];
 
   const insertedFamilies = await db.insert(componentFamily).values(familiesData).returning();
@@ -155,7 +425,7 @@ async function main() {
       mpn: "ESP32-D0WDQ6",
       manufacturer: "Espressif Systems",
       package: "module",
-      specs: { logic_v: 3.3, supply_v: [3.0, 3.6], peak_current_ma: 240, regulator_max_ma: 500, pins: 30, interfaces: ["I2C", "SPI", "UART", "GPIO"] },
+      specs: { logic_v: 3.3, supply_v: [3.0, 5.5], peak_current_ma: 240, regulator_max_ma: 500, pins: 30, interfaces: ["I2C", "SPI", "UART", "GPIO", "ADC"] },
       packSize: 1,
       unitLabel: "piece",
     },
@@ -166,7 +436,7 @@ async function main() {
       mpn: "ESP32-WROOM-32D-38",
       manufacturer: "Espressif Systems",
       package: "module",
-      specs: { logic_v: 3.3, supply_v: [3.0, 3.6], peak_current_ma: 240, regulator_max_ma: 500, pins: 38, interfaces: ["I2C", "SPI", "UART", "GPIO"] },
+      specs: { logic_v: 3.3, supply_v: [3.0, 5.5], peak_current_ma: 240, regulator_max_ma: 500, pins: 38, interfaces: ["I2C", "SPI", "UART", "GPIO", "ADC"] },
       packSize: 1,
       unitLabel: "piece",
     },
@@ -190,7 +460,7 @@ async function main() {
       mpn: null, // NO formal MPN!
       manufacturer: "Shenzhen Unbranded Clone",
       package: "DIP / module",
-      specs: { logic_v: 5.0, supply_v: [7.0, 12.0], regulator_max_ma: 800, pins: 28, interfaces: ["I2C", "SPI", "UART", "GPIO"] },
+      specs: { logic_v: 5.0, supply_v: [7.0, 12.0], regulator_max_ma: 800, pins: 28, interfaces: ["I2C", "SPI", "UART", "GPIO", "ADC"] },
       packSize: 1,
       unitLabel: "piece",
     },
@@ -201,7 +471,7 @@ async function main() {
       mpn: null,
       manufacturer: "Shenzhen Unbranded Clone",
       package: "module",
-      specs: { logic_v: 5.0, supply_v: [7.0, 12.0], regulator_max_ma: 500, pins: 30, interfaces: ["I2C", "SPI", "UART", "GPIO"] },
+      specs: { logic_v: 5.0, supply_v: [7.0, 12.0], regulator_max_ma: 500, pins: 30, interfaces: ["I2C", "SPI", "UART", "GPIO", "ADC"] },
       packSize: 1,
       unitLabel: "piece",
     },
@@ -214,7 +484,7 @@ async function main() {
       mpn: null,
       manufacturer: "Unbranded Clone",
       package: "module",
-      specs: { logic_v: 3.3, supply_v: [3.0, 3.6], interfaces: ["I2C", "SPI", "UART", "GPIO"] },
+      specs: { logic_v: 3.3, supply_v: [3.0, 5.5], regulator_max_ma: 300, interfaces: ["I2C", "SPI", "UART", "GPIO", "ADC"] },
       packSize: 1,
       unitLabel: "piece",
     },
@@ -227,7 +497,7 @@ async function main() {
       mpn: "ESP-12E-MOD",
       manufacturer: "Ai-Thinker / Shenzhen Clone",
       package: "module",
-      specs: { logic_v: 3.3, supply_v: [4.5, 9.0], interfaces: ["I2C", "SPI", "UART", "GPIO"] },
+      specs: { logic_v: 3.3, supply_v: [4.5, 9.0], regulator_max_ma: 500, interfaces: ["I2C", "SPI", "UART", "GPIO", "ADC"] },
       packSize: 1,
       unitLabel: "piece",
     },
@@ -240,7 +510,7 @@ async function main() {
       mpn: "CAP-SOIL-V1.2",
       manufacturer: "DIY More / Unbranded",
       package: "probe",
-      specs: { logic_v: 3.3, supply_v: [3.3, 5.5], output_v: 3.0, interfaces: ["ADC"] },
+      specs: { logic_v: 3.3, supply_v: [3.3, 5.5], interfaces: ["ADC"] },
       packSize: 1,
       unitLabel: "piece",
     },
@@ -251,7 +521,7 @@ async function main() {
       mpn: "FC-28",
       manufacturer: "Unbranded",
       package: "probe",
-      specs: { logic_v: 5.0, supply_v: [3.3, 5.0], output_v: 4.2, interfaces: ["ADC", "GPIO"] },
+      specs: { logic_v: 5.0, supply_v: [3.3, 5.0], interfaces: ["ADC", "GPIO"] },
       packSize: 1,
       unitLabel: "piece",
     },
@@ -262,7 +532,7 @@ async function main() {
       mpn: "CAP-SOIL-V2.0",
       manufacturer: "DFRobot Clone",
       package: "probe",
-      specs: { logic_v: 3.3, supply_v: [3.3, 5.5], output_v: 3.0, interfaces: ["ADC"] },
+      specs: { logic_v: 3.3, supply_v: [3.3, 5.5], interfaces: ["ADC"] },
       packSize: 1,
       unitLabel: "piece",
     },
@@ -522,7 +792,7 @@ async function main() {
       mpn: "LM2596S",
       manufacturer: "TI Clone Module",
       package: "module",
-      specs: { output_v: 5.0, peak_current_ma: 3000 },
+      specs: { output_v: 5.0, regulator_max_ma: 3000 },
       packSize: 1,
       unitLabel: "piece",
     },
@@ -535,7 +805,7 @@ async function main() {
       mpn: null,
       manufacturer: "Generic",
       package: "holder",
-      specs: { output_v: 7.4 },
+      specs: { output_v: 7.4, regulator_max_ma: 4000 },
       packSize: 1,
       unitLabel: "piece",
     },
@@ -546,7 +816,7 @@ async function main() {
       mpn: "TP4056",
       manufacturer: "NanJing Top Power Clone",
       package: "module",
-      specs: { output_v: 4.2, peak_current_ma: 1000 },
+      specs: { output_v: 4.2, regulator_max_ma: 1000 },
       packSize: 1,
       unitLabel: "piece",
     },
@@ -659,7 +929,62 @@ async function main() {
       mpn: "WA-5V2A",
       manufacturer: "Generic",
       package: "adapter",
-      specs: { output_v: 5.0, peak_current_ma: 2000, package: "adapter" },
+      specs: { output_v: 5.0, regulator_max_ma: 2000, package: "adapter" },
+      packSize: 1,
+      unitLabel: "piece",
+    },
+    {
+      familyId: familyMap.get("Logic Level Shifters")!,
+      canonicalSlug: "level-shifter-4ch-bss138",
+      displayName: "4-Channel Bidirectional Logic Level Shifter (3.3V–5V)",
+      mpn: "BSS138-4CH",
+      manufacturer: "Generic",
+      package: "module",
+      specs: { interfaces: ["I2C", "GPIO"] },
+      packSize: 1,
+      unitLabel: "piece",
+    },
+    {
+      familyId: familyMap.get("Power Supplies & Adapters")!,
+      canonicalSlug: "power-adapter-9v1a-dc",
+      displayName: "9V 1A DC Power Adapter (5.5/2.1mm Arduino Barrel)",
+      mpn: "WA-9V1A",
+      manufacturer: "Generic",
+      package: "adapter",
+      specs: { output_v: 9.0, regulator_max_ma: 1000, package: "adapter" },
+      packSize: 1,
+      unitLabel: "piece",
+    },
+    {
+      familyId: familyMap.get("Audio & Buzzers")!,
+      canonicalSlug: "buzzer-active-5v",
+      displayName: "Active Piezo Buzzer Module (5V)",
+      mpn: "KY-012-BZ",
+      manufacturer: "Generic",
+      package: "module",
+      specs: { logic_v: 5.0, supply_v: [3.3, 5.5], peak_current_ma: 30, interfaces: ["GPIO"] },
+      packSize: 1,
+      unitLabel: "piece",
+    },
+    {
+      familyId: familyMap.get("Motion & Presence Sensors")!,
+      canonicalSlug: "sensor-pir-hcsr501",
+      displayName: "HC-SR501 PIR Motion Sensor Module",
+      mpn: "HC-SR501",
+      manufacturer: "Generic",
+      package: "module",
+      specs: { logic_v: 3.3, supply_v: [4.5, 20.0], peak_current_ma: 65, interfaces: ["GPIO"] },
+      packSize: 1,
+      unitLabel: "piece",
+    },
+    {
+      familyId: familyMap.get("Potentiometers & Controls")!,
+      canonicalSlug: "potentiometer-10k-linear",
+      displayName: "10k Ohm Linear Rotary Potentiometer (with Knob)",
+      mpn: "WH148-10K",
+      manufacturer: "Generic",
+      package: "through-hole",
+      specs: { resistance_ohm: 10000, interfaces: ["ADC"] },
       packSize: 1,
       unitLabel: "piece",
     },
@@ -717,7 +1042,7 @@ async function main() {
     stockStatus: "in_stock" | "low" | "out" | "unknown";
     quantity?: number | null;
     observedAt: Date;
-    source: "audit" | "bill" | "student" | "shop_whatsapp" | "import";
+    source: "audit" | "bill" | "student" | "shop_whatsapp" | "shop_portal" | "import";
     note?: string;
   }> = [];
 
@@ -825,42 +1150,68 @@ async function main() {
     "pump-submersible-3-6v": 160,
     "silicone-tubing-6mm-id": 45,
     "power-adapter-5v2a-dc": 135,
+    "level-shifter-4ch-bss138": 35,
+    "power-adapter-9v1a-dc": 150,
+    "buzzer-active-5v": 25,
+    "sensor-pir-hcsr501": 75,
+    "potentiometer-10k-linear": 25,
   };
 
-  // Populate ~100 observations across shops
-  let obsCount = observationsToInsert.length;
-  for (const v of allVariants) {
-    const baseP = basePriceMap[v.canonicalSlug] || 100;
-    // assign each variant to 2-4 shops
-    const numShops = (v.canonicalSlug.charCodeAt(0) % 3) + 2;
-    for (let sIdx = 0; sIdx < numShops; sIdx++) {
-      const targetShop = allShops[(v.canonicalSlug.length + sIdx * 3) % allShops.length];
-      // Skip if already inserted for adversarial test
-      if (
-        observationsToInsert.some(
-          (o) => o.variantSlug === v.canonicalSlug && o.shopName === targetShop.name
-        )
-      ) {
-        continue;
-      }
+  // Populate full catalog coverage across SP Road + all 4 Bengaluru regional corridors
+  const familyCategoryById = new Map(insertedFamilies.map((f) => [f.id, f.category]));
 
-      const variance = ((sIdx * 7) % 15) - 7; // -7 to +7%
-      const priceRupees = Math.round(baseP * (1 + variance / 100));
-      const ageDays = (sIdx * 4) + 1; // 1 to 15 days ago
+  function focusTagsForVariant(slug: string, familyId: string): string[] {
+    if (slug.startsWith("relay-")) return ["relays", "power", "modules", "robotics", "iot", "passives"];
+    if (slug.startsWith("oled-") || slug.startsWith("lcd-") || slug.startsWith("tft-")) {
+      return ["displays", "modules", "microcontrollers", "robotics"];
+    }
+    if (slug.startsWith("silicone-tubing-")) return ["cables", "robotics", "motors", "passives", "modules"];
+    if (slug.startsWith("pump-")) return ["robotics", "motors", "power", "modules"];
+    if (slug.startsWith("level-shifter-")) return ["semiconductors", "ics", "passives", "microcontrollers", "modules"];
 
-      observationsToInsert.push({
-        variantSlug: v.canonicalSlug,
-        shopName: targetShop.name,
-        pricePaisa: priceRupees * 100,
-        stockStatus: sIdx === 3 ? "low" : "in_stock",
-        observedAt: daysAgo(ageDays),
-        source: sIdx === 0 ? "audit" : sIdx === 1 ? "bill" : "student",
-      });
-      obsCount++;
+    const famCat = familyCategoryById.get(familyId) ?? "";
+    switch (famCat) {
+      case "microcontroller":
+        return ["microcontrollers", "dev boards", "iot", "clones", "semiconductors", "ics", "robotics", "modules"];
+      case "sensor":
+        return ["sensors", "iot", "modules", "bargain", "robotics"];
+      case "actuator":
+        return ["robotics", "motors", "modules", "relays", "power"];
+      case "power":
+        return ["power", "batteries", "semiconductors", "passives", "tools", "cables"];
+      case "passive":
+        return ["passives", "semiconductors", "ics", "diodes", "tools", "clones"];
+      case "consumable":
+        return ["cables", "passives", "robotics", "microcontrollers", "tools", "modules"];
+      default:
+        return ["passives", "modules", "robotics"];
     }
   }
 
-  // Ensure Om Electronics stocks all 7 canonical items so Fastest plan can achieve full coverage
+  function hashString(input: string): number {
+    let h = 2166136261;
+    for (let i = 0; i < input.length; i++) {
+      h ^= input.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  const clusters = ["sp-road", "south-west", "south-east", "north", "east"] as const;
+  const spRoadSources: Array<"audit" | "bill" | "student" | "shop_whatsapp"> = [
+    "audit",
+    "bill",
+    "student",
+    "shop_whatsapp",
+  ];
+  const regionalSources: Array<"audit" | "shop_portal" | "bill" | "student"> = [
+    "audit",
+    "shop_portal",
+    "bill",
+    "student",
+  ];
+
+  // Ensure Om Electronics stocks all 7 canonical items first so Fastest plan achieves full coverage
   const canonicalSlugs = [
     "esp32-wroom-32-30pin",
     "soil-sensor-capacitive-v12",
@@ -886,6 +1237,81 @@ async function main() {
         observedAt: daysAgo(3),
         source: "audit",
       });
+    }
+  }
+
+  const hasObservation = (variantSlug: string, shopName: string) =>
+    observationsToInsert.some(
+      (o) => o.variantSlug === variantSlug && o.shopName === shopName
+    );
+
+  for (const v of allVariants) {
+    const baseP = basePriceMap[v.canonicalSlug] || 100;
+    const focusTags = new Set(focusTagsForVariant(v.canonicalSlug, v.familyId));
+
+    for (const clusterId of clusters) {
+      const clusterShops = allShops.filter((s) => s.clusterId === clusterId);
+      // Score each shop in the cluster by focus overlap + deterministic tie-breaker
+      const ranked = clusterShops
+        .map((s) => {
+          const overlap = (s.categoryFocus ?? []).filter((tag) => focusTags.has(tag)).length;
+          const tie = hashString(`${clusterId}:${v.canonicalSlug}:${s.name}`);
+          return { shop: s, overlap, tie };
+        })
+        .sort((a, b) => (b.overlap !== a.overlap ? b.overlap - a.overlap : a.tie - b.tie));
+
+      // SP Road keeps deeper multi-stall coverage (4-5 stalls); each regional corridor stocks 2-3 shops per variant
+      const targetCount =
+        clusterId === "sp-road"
+          ? Math.min(clusterShops.length, 4 + (hashString(v.canonicalSlug) % 2))
+          : Math.min(clusterShops.length, 2 + (hashString(`${clusterId}:${v.canonicalSlug}`) % 2));
+
+      let assignedInCluster = ranked.filter((r) => hasObservation(v.canonicalSlug, r.shop.name)).length;
+
+      for (let i = 0; i < ranked.length && assignedInCluster < targetCount; i++) {
+        const targetShop = ranked[i].shop;
+        if (hasObservation(v.canonicalSlug, targetShop.name)) {
+          continue;
+        }
+
+        const h = hashString(`${v.canonicalSlug}::${targetShop.name}`);
+        // SP Road: -6% to +6% competitive baseline; Regional corridors: +0% to +18% convenience variance
+        const variancePct =
+          clusterId === "sp-road" ? (h % 13) - 6 : h % 19;
+        const priceRupees = Math.max(5, Math.round(baseP * (1 + variancePct / 100)));
+        const ageDays = 1 + (h % 14);
+        // Ensure at least the first assigned non-adversarial shop in each cluster is in_stock
+        const stockStatus: "in_stock" | "low" =
+          assignedInCluster > 0 && h % 7 === 0 ? "low" : "in_stock";
+        const source =
+          clusterId === "sp-road"
+            ? spRoadSources[h % spRoadSources.length]
+            : regionalSources[h % regionalSources.length];
+
+        observationsToInsert.push({
+          variantSlug: v.canonicalSlug,
+          shopName: targetShop.name,
+          pricePaisa: priceRupees * 100,
+          stockStatus,
+          observedAt: daysAgo(ageDays),
+          source,
+        });
+
+        // Add a secondary older price report for ~25% of listings to create realistic confidence variation
+        if (h % 4 === 0) {
+          const olderVariance = clusterId === "sp-road" ? ((h >> 3) % 11) - 5 : ((h >> 3) % 15);
+          observationsToInsert.push({
+            variantSlug: v.canonicalSlug,
+            shopName: targetShop.name,
+            pricePaisa: Math.max(5, Math.round(baseP * (1 + olderVariance / 100))) * 100,
+            stockStatus: "in_stock",
+            observedAt: daysAgo(ageDays + 5 + (h % 7)),
+            source: "student",
+          });
+        }
+
+        assignedInCluster++;
+      }
     }
   }
 
@@ -949,6 +1375,30 @@ async function main() {
 
   await db.insert(shopListing).values(listingsToInsert);
   console.log(`Derived & inserted ${listingsToInsert.length} active shop listings.`);
+
+  // Verify zero unstocked catalog variants
+  const stockedCountByVariant = new Map<string, number>();
+  for (const listing of listingsToInsert) {
+    if (listing.stockStatus === "in_stock" || listing.stockStatus === "low") {
+      stockedCountByVariant.set(
+        listing.variantId,
+        (stockedCountByVariant.get(listing.variantId) ?? 0) + 1
+      );
+    }
+  }
+  const unstockedVariants = allVariants.filter(
+    (v) => (stockedCountByVariant.get(v.id) ?? 0) === 0
+  );
+  if (unstockedVariants.length > 0) {
+    throw new Error(
+      `Seed invariant violated: ${unstockedVariants.length} variants have 0 in-stock/low listings (${unstockedVariants
+        .map((v) => v.canonicalSlug)
+        .join(", ")})`
+    );
+  }
+  console.log(
+    `Verified 100% catalog stock coverage: ${allVariants.length}/${allVariants.length} variants have in-stock/low listings (0 unstocked).`
+  );
   console.log("Seeding completed successfully!");
   process.exit(0);
 }
