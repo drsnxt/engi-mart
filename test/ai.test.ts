@@ -2,9 +2,11 @@ import { describe, it, expect } from "vitest";
 import {
   MockAiProvider,
   VertexGeminiAiProvider,
+  cleanupBomWithFallback,
   parseIdeaWithFallback,
   parseVertexBomResponse,
   parseVertexDisambiguationResponse,
+  shouldRunAiBomCleanup,
   type VertexGenerateClient,
 } from "../src/lib/ai";
 
@@ -162,5 +164,66 @@ describe("AI Provider (Phase 4 fixture tests)", () => {
     const mock = new MockAiProvider();
     const items = await mock.parseIdeaToBom("Line follower robot");
     expect(items.some((i) => i.candidateSlug === "l298n-motor-driver")).toBe(true);
+  });
+
+  it("triggers AI BOM cleanup only when messy prose/unparseable text yields zero clean matches", async () => {
+    expect(
+      shouldRunAiBomCleanup("1x esp32\n1x SX1278 LoRa Radio", [
+        { rawText: "1x esp32", matchedVariantId: null, matchMethod: "ambiguous" },
+        { rawText: "1x SX1278 LoRa Radio", matchedVariantId: null, matchMethod: null },
+      ])
+    ).toBe(false);
+
+    expect(
+      shouldRunAiBomCleanup("hey pls get me two esp32 30-pin and capacitive soil sensor", [
+        {
+          rawText: "hey pls get me two esp32 30-pin and capacitive soil sensor",
+          matchedVariantId: "var-partial",
+          matchMethod: "alias",
+        },
+      ])
+    ).toBe(true);
+
+    expect(
+      shouldRunAiBomCleanup("1x Male to Female Jumper Wires 20cm (pack of 40)", [
+        {
+          rawText: "1x Male to Female Jumper Wires 20cm (pack of 40)",
+          matchedVariantId: "var-mf",
+          matchMethod: "alias",
+        },
+      ])
+    ).toBe(false);
+
+    const cleanupJson = JSON.stringify({
+      items: [
+        { rawText: "ESP32 DevKit (WROOM-32 30-pin)", qty: 2, candidateSlug: "esp32-wroom-32-30pin" },
+        { rawText: "Capacitive Soil Moisture Sensor v1.2", qty: 1, candidateSlug: "soil-sensor-capacitive-v12" },
+      ],
+    });
+    const fakeClient: VertexGenerateClient = {
+      models: {
+        async generateContent() {
+          return {
+            text: cleanupJson,
+            usageMetadata: {
+              promptTokenCount: 2200,
+              cachedContentTokenCount: 1100,
+              candidatesTokenCount: 140,
+              totalTokenCount: 2340,
+            },
+          };
+        },
+      },
+    };
+    const provider = new VertexGeminiAiProvider({ client: fakeClient });
+    const cleaned = await cleanupBomWithFallback(
+      "bro pls get two esp32 30-pin and capacitive soil sensor",
+      [],
+      provider
+    );
+    expect(cleaned.provider).toBe("vertex");
+    expect(cleaned.items).toHaveLength(2);
+    expect(cleaned.items[0].qty).toBe(2);
+    expect(cleaned.usage?.cacheHitPercent).toBe(50);
   });
 });

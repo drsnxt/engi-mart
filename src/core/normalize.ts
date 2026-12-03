@@ -5,6 +5,27 @@ export interface ParsedItem {
   specHint?: string;
 }
 
+const WORD_QUANTITIES: Record<string, number> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  pair: 2,
+  couple: 2,
+};
+
+const HARDWARE_HYPHEN_FEATURE_RE =
+  /^(?:pin|pins|wire|wires|ch|channel|channels|way|ways|cell|cells|v|volt|volts|w|watt|watts|a|amp|amps|bit|bits|core|axis|phase|layer|stage|digit|segment|dof|axis)\b/i;
+
+const SINGLE_ITEM_MODIFIER_RE =
+  /^(?:\d+(?:\.\d+)?\s*(?:mm|cm|m|inch|in|v|a|ma|w|ohm|r|k|uf|nf|pf|awg|gauge|rpm|hz|mhz|ghz|pin|pins|ch|id|od)\b|(?:male|female)[-\s]*(?:to[-\s]*)?(?:male|female)|m-m|m-f|f-f|pack\s+of\s+\d+|optional|spare|extra)/i;
+
 export function normalizeText(text: string): string {
   return text
     .toLowerCase()
@@ -20,19 +41,84 @@ export function normalizeText(text: string): string {
     .trim();
 }
 
+function parseMarkdownTableRow(line: string): string | null {
+  if (!line.includes("|")) return null;
+  if (/^\|?[\s:-]+\|[\s|:-]*$/.test(line)) return ""; // separator line -> skip
+  const cells = line
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((c) => c.trim())
+    .filter(Boolean);
+  if (cells.length === 0) return "";
+  if (
+    cells.some((c) => /^(?:item|component|part|product|description|sl\.?\s*no\.?)$/i.test(c)) &&
+    cells.some((c) => /^(?:qty|quantity|count|units?|notes?)$/i.test(c))
+  ) {
+    return ""; // header row -> skip
+  }
+  if (cells.length === 1) return cells[0];
+  // Reassemble [qty?, item, notes?] cleanly
+  const qtyIdx = cells.findIndex((c) => /^\d+(?:\.\d+)?\s*(?:x|pcs?|nos?|m)?$/i.test(c));
+  const textCells = cells.filter((_, idx) => idx !== qtyIdx && !/^\d{1,2}$/.test(cells[idx]));
+  if (textCells.length === 0) return cells.join(" ");
+  if (qtyIdx >= 0) {
+    const rawQty = cells[qtyIdx].trim();
+    const formattedQty = /^\d+$/.test(rawQty) ? `${rawQty}x` : rawQty;
+    return `${formattedQty} ${textCells[0]}`;
+  }
+  return textCells[0];
+}
+
+function splitCompoundBomLine(line: string): string[] {
+  if (!/[,;]/.test(line)) return [line];
+  const parts = line
+    .split(/\s*[,;]\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length < 2) return [line];
+
+  const independentCount = parts.filter(
+    (part) =>
+      part.length >= 3 &&
+      (!SINGLE_ITEM_MODIFIER_RE.test(part) ||
+        /^(?:\d+\s*x\s+|\d+\s*(?:pcs|pc|nos|pieces|units|packs)\s+|(?:one|two|three|four|five|six|seven|eight|nine|ten)\s+)/i.test(
+          part
+        ))
+  ).length;
+
+  return independentCount >= 2 ? parts : [line];
+}
+
 export function parseBomLine(line: string): ParsedItem {
   let cleaned = normalizeText(line);
   let qty = 1;
   const specHints: string[] = [];
 
-  // Extract parenthetical note if present, e.g. "esp32 (38-pin)" or "(20cm M-F)"
-  const parenMatch = cleaned.match(/\(([^)]+)\)/);
-  if (parenMatch) {
-    specHints.push(parenMatch[1].trim());
-    cleaned = cleaned.replace(/\(([^)]+)\)/, "").trim();
+  // Extract all parenthetical notes: fold quantity parens "(x2)"/"(2 pcs)" into qty, keep tech hints "(38-pin)"
+  const parenMatches = Array.from(cleaned.matchAll(/\(([^)]+)\)/g));
+  if (parenMatches.length > 0) {
+    for (const m of parenMatches) {
+      const inner = m[1].trim();
+      const parenQty = inner.match(
+        /^(?:x\s*(\d+)|(\d+)\s*x|qty\s*[:=]?\s*(\d+)|(\d+)\s*(?:pcs?|nos?|pieces|units?))$/i
+      );
+      if (parenQty && qty === 1) {
+        const parsedVal = Number.parseInt(
+          parenQty[1] ?? parenQty[2] ?? parenQty[3] ?? parenQty[4] ?? "1",
+          10
+        );
+        if (Number.isFinite(parsedVal) && parsedVal > 0) {
+          qty = parsedVal;
+          continue;
+        }
+      }
+      specHints.push(inner);
+    }
+    cleaned = cleaned.replace(/\s*\([^)]+\)/g, "").replace(/\s+/g, " ").trim();
   }
 
-  // Capture wire gauge or linear sub-dimensions (e.g. "22 awg", "18 gauge", "20cm", "6mm id") cleanly as spec hints
+  // Capture wire gauge as spec hint
   const awgMatch = cleaned.match(/\b(\d{1,2}\s*(?:awg|gauge|swg))\b/i);
   if (awgMatch) {
     specHints.push(awgMatch[1].toUpperCase());
@@ -41,23 +127,32 @@ export function parseBomLine(line: string): ParsedItem {
   // Strip noise separators left from copied lists (",", trailing dashes)
   cleaned = cleaned.replace(/[,;]+$/g, "").trim();
 
-  // Pattern 1: Leading quantity or meter-length: "2x ...", "2 pcs ...", "2m ...", "2.5m ...", "qty 2 ..."
-  const leadingQtyPatterns: Array<{ re: RegExp; isMeter?: boolean }> = [
+  // Pattern 1: Leading quantity or meter-length (supports "2x ...", "2xESP32", "2m ...", "4nos ...", "two esp32")
+  const leadingQtyPatterns: Array<{ re: RegExp; isMeter?: boolean; isWord?: boolean; checkFeature?: boolean }> = [
     { re: /^(\d+)\s*x\s+(.+)$/i },
+    { re: /^(\d+)x(?=[a-z])(.+)$/i },
     { re: /^(\d+(?:\.\d+)?)\s*(m|metres?|meters?)\s+(.+)$/i, isMeter: true },
     { re: /^(\d+)\s*(?:pcs|pc|nos|no\.?|pieces|items|units?|packs?)\s+(.+)$/i },
     { re: /^(?:qty|quantity)\s*[:=]?\s*(\d+)\s+(.+)$/i },
-    { re: /^(\d+)\s*[-–]\s*(.+)$/i },
+    { re: /^(\d+)\s+[-–]\s+(.+)$/i, checkFeature: true },
+    { re: /^(?:a\s+)?(pair|couple)\s+of\s+(.+)$/i, isWord: true },
+    { re: /^(one|two|three|four|five|six|seven|eight|nine|ten)\s+(.+)$/i, isWord: true },
   ];
 
-  for (const { re, isMeter } of leadingQtyPatterns) {
+  for (const { re, isMeter, isWord, checkFeature } of leadingQtyPatterns) {
     const match = cleaned.match(re);
     if (match) {
+      if (checkFeature && HARDWARE_HYPHEN_FEATURE_RE.test(match[2])) {
+        continue;
+      }
       if (isMeter) {
         const len = Number.parseFloat(match[1]);
         qty = Number.isFinite(len) && len > 0 ? Math.max(1, Math.ceil(len)) : 1;
         specHints.push(`length: ${match[1]}m`);
         cleaned = match[3].trim();
+      } else if (isWord) {
+        qty = WORD_QUANTITIES[match[1].toLowerCase()] ?? 1;
+        cleaned = match[2].trim();
       } else {
         qty = parseInt(match[1], 10);
         cleaned = match[2].trim();
@@ -66,10 +161,11 @@ export function parseBomLine(line: string): ParsedItem {
     }
   }
 
-  // Pattern 2: Trailing quantity or meter-length: "... x 2", "... qty 2", "... 2 pcs", "... 3m", "... (5 meters)"
+  // Pattern 2: Trailing quantity or meter-length: "... x 2", "... * 2", "... - 2", "... qty 2", "... 2 pcs", "... 3m"
   if (qty === 1) {
     const trailingQtyPatterns: Array<{ re: RegExp; isMeter?: boolean }> = [
-      { re: /^(.+?)\s+x\s*(\d+)$/i },
+      { re: /^(.+?)\s+[x*]\s*(\d+)$/i },
+      { re: /^(.+?)\s+-\s*(\d+)$/i },
       { re: /^(.+?)\s+(?:qty|quantity)\s*[:=]?\s*(\d+)$/i },
       { re: /^(.+?)\s+(\d+)\s*(?:pcs|pc|nos|pieces|items|units?)$/i },
       { re: /^(.+?)\s+x(\d+)$/i },
@@ -109,10 +205,20 @@ export function parseBomLine(line: string): ParsedItem {
 }
 
 export function parseBomInput(input: string): ParsedItem[] {
-  const lines = input
+  const rawLines = input
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0 && !l.startsWith("#") && !l.startsWith("//"));
+
+  const lines: string[] = [];
+  for (const rawLine of rawLines) {
+    const tableRow = parseMarkdownTableRow(rawLine);
+    if (tableRow !== null) {
+      if (tableRow) lines.push(tableRow);
+      continue;
+    }
+    lines.push(...splitCompoundBomLine(rawLine));
+  }
 
   const merged = new Map<string, ParsedItem>();
 

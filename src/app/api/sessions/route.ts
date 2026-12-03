@@ -8,8 +8,35 @@ import { getCurrentUser } from "../../../lib/auth";
 import { parseBomInput } from "../../../core/normalize";
 import { evaluateCompatibility, type ComponentRole } from "../../../core/compatibility";
 import type { ComponentSpecs } from "../../../core/types";
-import { parseIdeaWithFallback, type AiUsageMetrics } from "../../../lib/ai";
+import {
+  cleanupBomWithFallback,
+  parseIdeaWithFallback,
+  shouldRunAiBomCleanup,
+  type AiUsageMetrics,
+  type CatalogPromptHint,
+} from "../../../lib/ai";
 import { getFullCatalog, matchCatalogVariant, type CatalogVariantWithFamily } from "../../../db/queries";
+
+function buildCatalogHints(catalog: CatalogVariantWithFamily[]): CatalogPromptHint[] {
+  return catalog.map((c) => {
+    const s = (c.specs ?? {}) as Record<string, unknown>;
+    const parts: string[] = [];
+    if (typeof s.logic_v === "number") parts.push(`${s.logic_v}V logic`);
+    if (typeof s.output_v === "number") parts.push(`out ${s.output_v}V`);
+    if (Array.isArray(s.supply_v) && s.supply_v.length === 2) {
+      parts.push(`supply ${s.supply_v[0]}-${s.supply_v[1]}V`);
+    }
+    return {
+      slug: c.canonicalSlug,
+      name: c.displayName,
+      category: c.category,
+      packSize: c.packSize,
+      unitLabel: c.unitLabel,
+      inStockShopCount: c.inStockShopCount,
+      electricalSpec: parts.length > 0 ? parts.join(", ") : undefined,
+    };
+  });
+}
 
 type DraftMatchRow = {
   rawText: string;
@@ -172,41 +199,26 @@ export async function POST(req: NextRequest) {
     let draftItems: Array<{ rawText: string; qty: number; candidateSlug?: string; note?: string }> = [];
     let aiMeta: {
       provider: "mock" | "vertex";
+      mode?: "idea" | "cleanup";
       model?: string;
       usage?: AiUsageMetrics;
       fallbackReason?: string;
     } | null = null;
 
     if (mode === "idea" && idea) {
-      const hints = catalog.map((c) => {
-        const s = (c.specs ?? {}) as Record<string, unknown>;
-        const parts: string[] = [];
-        if (typeof s.logic_v === "number") parts.push(`${s.logic_v}V logic`);
-        if (typeof s.output_v === "number") parts.push(`out ${s.output_v}V`);
-        if (Array.isArray(s.supply_v) && s.supply_v.length === 2) {
-          parts.push(`supply ${s.supply_v[0]}-${s.supply_v[1]}V`);
-        }
-        return {
-          slug: c.canonicalSlug,
-          name: c.displayName,
-          category: c.category,
-          packSize: c.packSize,
-          unitLabel: c.unitLabel,
-          inStockShopCount: c.inStockShopCount,
-          electricalSpec: parts.length > 0 ? parts.join(", ") : undefined,
-        };
-      });
+      const hints = buildCatalogHints(catalog);
       const aiResult = await parseIdeaWithFallback(idea, hints, undefined, {
         targetBoard,
         budgetRupees: budgetPaisa ? Math.round(budgetPaisa / 100) : null,
       });
       if (aiResult.usage) {
         console.info(
-          `[ENGI-MART AI] provider=${aiResult.provider} model=${aiResult.model ?? "unknown"} inputTokens=${aiResult.usage.inputTokens} cachedTokens=${aiResult.usage.cachedTokens} cacheHit=${aiResult.usage.cacheHitPercent}% reasoningTokens=${aiResult.usage.reasoningTokens} outputTokens=${aiResult.usage.outputTokens} totalTokens=${aiResult.usage.totalTokens}`
+          `[ENGI-MART AI] mode=idea provider=${aiResult.provider} model=${aiResult.model ?? "unknown"} inputTokens=${aiResult.usage.inputTokens} cachedTokens=${aiResult.usage.cachedTokens} cacheHit=${aiResult.usage.cacheHitPercent}% reasoningTokens=${aiResult.usage.reasoningTokens} outputTokens=${aiResult.usage.outputTokens} totalTokens=${aiResult.usage.totalTokens}`
         );
       }
       aiMeta = {
         provider: aiResult.provider,
+        mode: "idea",
         ...(aiResult.model ? { model: aiResult.model } : {}),
         ...(aiResult.usage ? { usage: aiResult.usage } : {}),
         ...(aiResult.fallbackReason ? { fallbackReason: aiResult.fallbackReason } : {}),
@@ -226,26 +238,55 @@ export async function POST(req: NextRequest) {
       }));
     }
 
-    if (draftItems.length === 0) {
+    const matchDrafts = (items: typeof draftItems): DraftMatchRow[] =>
+      items.map((item, index) => {
+        const match = matchCatalogVariant(item.rawText, catalog, item.candidateSlug);
+        return {
+          rawText: item.rawText,
+          qty: item.qty,
+          matchedVariantId: match.variantId,
+          matchConfidence: match.confidence ? match.confidence.toString() : null,
+          matchMethod: match.method,
+          userConfirmed: false,
+          note: item.note || match.reason || null,
+          sortOrder: index,
+        };
+      });
+
+    let matchedDrafts: DraftMatchRow[] = matchDrafts(draftItems);
+
+    if (mode === "bom" && rawText && shouldRunAiBomCleanup(rawText, matchedDrafts)) {
+      const hints = buildCatalogHints(catalog);
+      const cleanupResult = await cleanupBomWithFallback(rawText, hints);
+      if (cleanupResult.usage) {
+        console.info(
+          `[ENGI-MART AI] mode=cleanup provider=${cleanupResult.provider} model=${cleanupResult.model ?? "unknown"} inputTokens=${cleanupResult.usage.inputTokens} cachedTokens=${cleanupResult.usage.cachedTokens} cacheHit=${cleanupResult.usage.cacheHitPercent}% reasoningTokens=${cleanupResult.usage.reasoningTokens} outputTokens=${cleanupResult.usage.outputTokens} totalTokens=${cleanupResult.usage.totalTokens}`
+        );
+      }
+      if (cleanupResult.items.length > 0) {
+        draftItems = cleanupResult.items.map((i) => ({
+          rawText: i.rawText,
+          qty: i.qty,
+          candidateSlug: i.candidateSlug,
+          note: i.role,
+        }));
+        matchedDrafts = matchDrafts(draftItems);
+        aiMeta = {
+          provider: cleanupResult.provider,
+          mode: "cleanup",
+          ...(cleanupResult.model ? { model: cleanupResult.model } : {}),
+          ...(cleanupResult.usage ? { usage: cleanupResult.usage } : {}),
+          ...(cleanupResult.fallbackReason ? { fallbackReason: cleanupResult.fallbackReason } : {}),
+        };
+      }
+    }
+
+    if (matchedDrafts.length === 0) {
       return NextResponse.json(
         { error: "No valid components could be generated for this BOM." },
         { status: 422 }
       );
     }
-
-    const matchedDrafts: DraftMatchRow[] = draftItems.map((item, index) => {
-      const match = matchCatalogVariant(item.rawText, catalog, item.candidateSlug);
-      return {
-        rawText: item.rawText,
-        qty: item.qty,
-        matchedVariantId: match.variantId,
-        matchConfidence: match.confidence ? match.confidence.toString() : null,
-        matchMethod: match.method,
-        userConfirmed: false,
-        note: item.note || match.reason || null,
-        sortOrder: index,
-      };
-    });
 
     if (mode === "idea") {
       repairIdeaDraftCompatibility(matchedDrafts, catalog);

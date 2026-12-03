@@ -50,10 +50,11 @@ Expanded from an initial SP-Road-only prototype into a **Bengaluru-wide multi-co
 
 ## 3. Core Algorithms & Engineering Architecture
 
-### A. Messy BOM Normalization & Ambiguity Guards (`src/core/normalize.ts`, `src/db/queries.ts`)
-Real student lists look like `- [ ] 220R resistor`, `• 22 AWG hookup wire, 3m`, `2m silicone tubing, 6mm ID`, or `1x esp32`.
-- **Parser (`parseBomInput`):** Strips markdown checkboxes/bullets/numbering (`- [ ]`, `1.`, `•`), extracts leading or trailing quantities (`4x`, `qty: 2`, `10 pcs`) and wire/tubing lengths (`2m`, `3 metres` -> quantity `3` + `length: 3m` spec hint), preserves AWG/spec hints (`22 AWG`), normalizes resistor shorthand (`220R` -> `220 ohm`) and en-dashes (`–` -> `-`), and converts comma-less fractional quantities conservatively.
-- **Ambiguity Guards (`matchCatalogVariant`):** Generic bare terms that correspond to incompatible variants (`"esp32"`, `"soil sensor"`, `"arduino"`, `"relay"`) deliberately stop with `method: "ambiguous"` and inline clarification hints instead of guessing wrong **and without polluting the `unmatched_query` unmet-demand log**.
+### A. Two-Tier Messy BOM Normalization, Trigram Recovery & AI Cleanup (`src/core/normalize.ts`, `src/db/queries.ts`, `src/lib/ai/index.ts`)
+Real student lists look like `- [ ] 220R resistor`, `• 22 AWG hookup wire, 3m`, `2xESP32`, Markdown tables `| Component | Qty |`, comma-separated lists, or raw WhatsApp messages (`"bro pls get me two esp32 30-pin and capacitive soil sensor"`).
+- **Tier 1 — Deterministic Parser (`parseBomInput` / `parseBomLine`):** Strips markdown checkboxes/bullets/numbering (`- [ ]`, `1.`, `•`), parses Markdown tables, splits compound comma/semicolon item lists without breaking single-item spec commas (`2m silicone tubing, 6mm ID`), extracts all parenthetical notes (`(x2)` -> qty `2`, `(38-pin)` -> spec hint), handles word numbers (`two`), attached quantities (`2xESP32`), wire/tubing lengths (`3m`), AWG gauges, resistor shorthand (`220R` -> `220 ohm`), and guards hyphenated hardware features (`2-pin JST`, `3-wire servo`) from false quantity extraction.
+- **Ambiguity Guards & Stage-4 Trigram Matching (`matchCatalogVariant`):** Reuses `parseBomLine` cleanly, stops ambiguous bare terms (`esp32`, `soil sensor`, `relay`, `arduino`, `display`, `wire`) with `method: "ambiguous"` (never polluting `unmatched_query`), and applies conservative Stage-4 `trigramSimilarity` (`>= 0.46`) for typo tolerance (`ardunio` / `capacitve`).
+- **Tier 2 — Last-Resort AI BOM Cleanup (`cleanupBomWithFallback`):** When deterministic parsing yields empty output or `shouldRunAiBomCleanup` detects messy conversational prose / unsplit multi-item blobs, `POST /api/sessions` invokes the same `VertexGeminiAiProvider` (`cleanupMessyBomWithMeta`) with a dedicated strict cleanup prompt (only normalize/split items explicitly mentioned by the user, preserving ambiguities and uncatalogued demand, logging `[ENGI-MART AI] mode=cleanup ...` token telemetry).
 
 ### B. Electrical Compatibility Engine (`src/core/compatibility.ts`)
 Checks electronics physics rather than naive keyword co-occurrence:
@@ -119,7 +120,7 @@ Tested 15 distinct ideas (`5` Easy including 1 adversarial mechanical-trap promp
 | Check | Command | Latest Result |
 | --- | --- | --- |
 | **Static Typecheck** | `pnpm typecheck` (`tsc --noEmit`) | **0 errors** |
-| **Unit & Integration Tests** | `pnpm test` (`vitest run`) | **6/6 files, 28/28 tests passed** (`demo-data`, `core`, `ai`, `ai-demand`, `api`, `auth-retailer`) |
+| **Unit & Integration Tests** | `pnpm test` (`vitest run`) | **6/6 files, 30/30 tests passed** (`demo-data`, `core`, `ai`, `ai-demand`, `api`, `auth-retailer`) |
 | **Production Build** | `pnpm build` (`next build`) | **38/38 routes** built cleanly |
 | **Playwright E2E + Mobile** | `QA_BASE_URL=http://localhost:3005 node qa/integration.mjs` | **0 errors, 0 horizontal overflows** (`390px` & `320px`) across all pages |
 | **Live AI Eval** | `npx tsx --env-file=.env qa/ai-eval.mjs` | **15/15** complete & leak-free, **15/15** live Vertex, **`DEMAND-PROBE` verified** |

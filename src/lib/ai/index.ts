@@ -52,6 +52,10 @@ export interface AiProvider {
     catalogHints?: CatalogPromptHint[],
     context?: IdeaPromptContext
   ): Promise<AiBomDraftItem[]>;
+  cleanupMessyBom?(
+    rawText: string,
+    catalogHints?: CatalogPromptHint[]
+  ): Promise<AiBomDraftItem[]>;
   disambiguateItem(
     rawText: string,
     candidates: Array<{ id: string; name: string; specs: Record<string, unknown> }>
@@ -300,6 +304,32 @@ export class MockAiProvider implements AiProvider {
     ];
   }
 
+  async cleanupMessyBom(
+    rawText: string,
+    _catalogHints: CatalogPromptHint[] = []
+  ): Promise<AiBomDraftItem[]> {
+    const segments = rawText
+      .replace(/\b(?:bro|pls|please|need|want|buy|get\s+me|pick\s+up|bring|maybe|around|for\s+my\s+\w+|along\s+with)\b/gi, " ")
+      .split(/\r?\n|[,;]|\b(?:and\s+also|and|plus|&)\b/gi)
+      .map((s) => s.replace(/\s+/g, " ").trim())
+      .filter((s) => s.length >= 2);
+
+    const items: AiBomDraftItem[] = [];
+    for (const seg of segments) {
+      const m = seg.match(/^(?:(\d+)\s*x?\s+|(?:two|pair\s+of|couple\s+of)\s+)?(.+)$/i);
+      const qty = m?.[1]
+        ? Math.max(1, parseInt(m[1], 10))
+        : /\b(?:two|pair|couple)\b/i.test(seg)
+          ? 2
+          : 1;
+      const text = (m?.[2] ?? seg).trim();
+      if (text.length >= 2) {
+        items.push({ rawText: text, qty });
+      }
+    }
+    return items.slice(0, 30);
+  }
+
   async disambiguateItem(
     rawText: string,
     candidates: Array<{ id: string; name: string; specs: Record<string, unknown> }>
@@ -444,29 +474,32 @@ export class VertexGeminiAiProvider implements AiProvider {
     throw lastError instanceof Error ? lastError : new Error(`${label} failed`);
   }
 
+  private buildCatalogPromptBlock(catalogHints: CatalogPromptHint[]): string {
+    // Sort deterministically and omit mutable live stock counts so systemInstruction stays byte-identical across requests.
+    const sortedCatalog = [...catalogHints].sort((a, b) => a.slug.localeCompare(b.slug));
+    if (sortedCatalog.length === 0) {
+      return "No catalog list provided; omit candidateSlug.";
+    }
+    return [
+      "Canonical Bengaluru electronics store catalog (set candidateSlug to the exact slug when a part fits; omit candidateSlug only if an essential electronic part is absent from this list):",
+      ...sortedCatalog.map((c) => {
+        const pack =
+          c.packSize && c.packSize > 1
+            ? `packSize=${c.packSize} (${c.unitLabel ?? "pack"})`
+            : "single unit";
+        const specPart = c.electricalSpec ? `, ${c.electricalSpec}` : "";
+        return `- ${c.slug} | ${c.name} [${c.category}, ${pack}${specPart}]`;
+      }),
+    ].join("\n");
+  }
+
   async parseIdeaToBomWithMeta(
     idea: string,
     catalogHints: CatalogPromptHint[] = [],
     context: IdeaPromptContext = {}
   ): Promise<{ items: AiBomDraftItem[]; model: string; usage?: AiUsageMetrics }> {
-    // Sort deterministically and omit mutable live stock counts from systemInstruction so the prompt prefix
-    // stays byte-for-byte identical across requests, maximizing Gemini / Vertex AI implicit context cache hits.
     const sortedCatalog = [...catalogHints].sort((a, b) => a.slug.localeCompare(b.slug));
-
-    const catalogBlock =
-      sortedCatalog.length > 0
-        ? [
-            "Canonical Bengaluru electronics store catalog (set candidateSlug to the exact slug when a part fits; omit candidateSlug only if an essential electronic part is absent from this list):",
-            ...sortedCatalog.map((c) => {
-              const pack =
-                c.packSize && c.packSize > 1
-                  ? `packSize=${c.packSize} (${c.unitLabel ?? "pack"})`
-                  : "single unit";
-              const specPart = c.electricalSpec ? `, ${c.electricalSpec}` : "";
-              return `- ${c.slug} | ${c.name} [${c.category}, ${pack}${specPart}]`;
-            }),
-          ].join("\n")
-        : "No catalog list provided; omit candidateSlug.";
+    const catalogBlock = this.buildCatalogPromptBlock(sortedCatalog);
 
     const systemInstruction = [
       "You are ENGI-MART's Principal Embedded & Electronics BOM Architect for students shopping at electronics component stores across Bengaluru.",
@@ -527,6 +560,50 @@ export class VertexGeminiAiProvider implements AiProvider {
     context: IdeaPromptContext = {}
   ): Promise<AiBomDraftItem[]> {
     const result = await this.parseIdeaToBomWithMeta(idea, catalogHints, context);
+    return result.items;
+  }
+
+  async cleanupMessyBomWithMeta(
+    rawText: string,
+    catalogHints: CatalogPromptHint[] = []
+  ): Promise<{ items: AiBomDraftItem[]; model: string; usage?: AiUsageMetrics }> {
+    const catalogBlock = this.buildCatalogPromptBlock(catalogHints);
+
+    const systemInstruction = [
+      "You are ENGI-MART's Messy BOM Cleanup & Normalization Engine.",
+      "A student pasted a messy, unstructured, typo-ridden, or conversational parts list. Extract ONLY the components explicitly mentioned by the student and normalize them into clean structured BOM items for backend catalog matching.",
+      "",
+      "Cleanup Rules (STRICT):",
+      "- Split merged prose, WhatsApp messages, tables, or inline lists into one electronics item per array entry.",
+      "- Fix spelling typos (e.g. 'ardunio uo' -> 'Arduino Uno R3 (CH340G Clone)', 'capacitve siol' -> 'Capacitive Soil Moisture Sensor v1.2') and normalize units/dimensions (keep wire gauges and lengths like '3m' in role/rawText, integer qty >= 1).",
+      "- DO NOT invent extra components or whole project subsystems the student did NOT mention.",
+      "- Preserve genuine ambiguity: if the student only wrote 'esp32', 'soil sensor', or 'relay' without model/voltage details, emit rawText='esp32' / 'soil sensor' / 'relay module' and OMIT candidateSlug so our backend prompts the student to choose.",
+      "- Uncatalogued hardware: if a part is genuinely absent from the catalog list (e.g. NEO-6M GPS, SX1278 LoRa, stepper driver), emit a clean rawText model name and OMIT candidateSlug.",
+      "- Ignore non-electronic filler chatter ('bro', 'pls buy', 'thanks') and never invent catalog slugs.",
+      "",
+      catalogBlock,
+    ].join("\n");
+
+    const userPrompt = `Raw pasted student parts text:\n<pasted_bom_text>\n${rawText.trim()}\n</pasted_bom_text>`;
+
+    const { text: raw, usage } = await this.generateWithRetry(
+      systemInstruction,
+      userPrompt,
+      AiBomResponseSchema,
+      "cleanupMessyBom"
+    );
+    return {
+      items: parseVertexBomResponse(raw),
+      model: this.model,
+      usage,
+    };
+  }
+
+  async cleanupMessyBom(
+    rawText: string,
+    catalogHints: CatalogPromptHint[] = []
+  ): Promise<AiBomDraftItem[]> {
+    const result = await this.cleanupMessyBomWithMeta(rawText, catalogHints);
     return result.items;
   }
 
@@ -606,4 +683,77 @@ export async function parseIdeaWithFallback(
       fallbackReason: `${reason}. Fell back to starter template — review and edit rows manually.`,
     };
   }
+}
+
+const PROSE_CONVERSATIONAL_RE =
+  /\b(need|please|pls|want|buy|get\s+me|pick\s+up|bring|give\s+me|maybe|around|something|also|along\s+with|for\s+my|bro|guys|hey)\b/i;
+
+export function shouldRunAiBomCleanup(
+  rawText: string,
+  matchedDrafts: Array<{ rawText: string; matchedVariantId: string | null; matchMethod: string | null }>
+): boolean {
+  if (matchedDrafts.length === 0) return true;
+
+  // Escalate if any single row is actually a multi-item conversational/prose sentence
+  const hasMergedProseBlob = matchedDrafts.some((d) => {
+    const words = d.rawText.trim().split(/\s+/).length;
+    if (PROSE_CONVERSATIONAL_RE.test(d.rawText) && words >= 5) return true;
+    return words >= 8 && /\b(?:and|plus|also)\b|&|\+/i.test(d.rawText);
+  });
+  if (hasMergedProseBlob) return true;
+
+  const matchedCount = matchedDrafts.filter((d) => Boolean(d.matchedVariantId)).length;
+  const ambiguousCount = matchedDrafts.filter((d) => d.matchMethod === "ambiguous").length;
+
+  // Never hijack clean BOMs that already matched something or triggered ambiguity guards
+  if (matchedCount > 0 || ambiguousCount > 0) {
+    return false;
+  }
+
+  if (PROSE_CONVERSATIONAL_RE.test(rawText)) return true;
+  return matchedDrafts.some(
+    (d) =>
+      d.rawText.trim().split(/\s+/).length >= 6 ||
+      /\s+(?:and|plus|with)\s+|&|\+/i.test(d.rawText) ||
+      d.rawText.trim().length > 48
+  );
+}
+
+export async function cleanupBomWithFallback(
+  rawText: string,
+  catalogHints: CatalogPromptHint[] = [],
+  provider: AiProvider = getAiProvider()
+): Promise<AiParseResult> {
+  if (provider instanceof VertexGeminiAiProvider) {
+    try {
+      const { items, model, usage } = await provider.cleanupMessyBomWithMeta(
+        rawText,
+        catalogHints
+      );
+      return {
+        items,
+        provider: "vertex",
+        model,
+        ...(usage ? { usage } : {}),
+      };
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : "AI cleanup error";
+      const fallback = new MockAiProvider();
+      const items = await fallback.cleanupMessyBom(rawText, catalogHints);
+      return {
+        items,
+        provider: "mock",
+        fallbackReason: `${reason}. Cleaned up messy BOM lines with offline parser — please verify rows.`,
+      };
+    }
+  }
+
+  const fallback = new MockAiProvider();
+  const items = provider.cleanupMessyBom
+    ? await provider.cleanupMessyBom(rawText, catalogHints)
+    : await fallback.cleanupMessyBom(rawText, catalogHints);
+  return {
+    items,
+    provider: "mock",
+  };
 }

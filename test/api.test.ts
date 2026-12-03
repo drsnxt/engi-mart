@@ -407,4 +407,21 @@ describe("API Route Handlers Integration", () => {
     const wsWithSubs = await getWorkspace(viewId, { allowSubstitutes: true });
     expect(wsWithSubs?.allowSubstitutes).toBe(true);
   });
+
+  it("recovers ultra-messy WhatsApp prose BOMs via AI cleanup and typo trigram matching", async () => {
+    const messyReq = new NextRequest("http://localhost:3000/api/sessions", {
+      method: "POST",
+      body: JSON.stringify({
+        mode: "bom",
+        title: "Messy Prose Cleanup Test",
+        rawText: "bro pls get me two esp32 30-pin and one capacitive soil sensor plus 5v relay module",
+      }),
+    });
+    const res = await sessionsPost(messyReq);
+    expect(res.status).toBe(201);
+    const data = await res.json();
+    expect(data.ai?.mode).toBe("cleanup");
+    expect(data.items.some((i: { canonicalSlug: string | null }) => i.canonicalSlug === "esp32-wroom-32-30pin")).toBe(true);
+    expect(data.items.some((i: { canonicalSlug: string | null }) => i.canonicalSlug === "soil-sensor-capacitive-v12")).toBe(true);
+  });
 });

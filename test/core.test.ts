@@ -52,6 +52,26 @@ describe("ENGI-MART Core Algorithms & Rules", () => {
     expect(messyList[2].specHint).toContain("22 AWG");
     expect(messyList[2].specHint).toContain("length: 3m");
     expect(messyList[3].qty).toBe(1);
+
+    // No-space qty, paren qty, hyphenated feature guard, word qty, Markdown tables, & comma-split lists
+    const extendedMessy = parseBomInput([
+      "2xESP32 DevKit",
+      "Breadboard 830 Points (x2)",
+      "2-pin JST connector",
+      "two 16x2 LCD I2C",
+      "| Component | Qty |",
+      "| --- | --- |",
+      "| HC-SR04 Ultrasonic | 3 |",
+      "1x ESP32-WROOM-32, 1x DHT22, 2x 220R resistor",
+    ].join("\n"));
+
+    expect(extendedMessy.find((i) => i.cleanedText === "esp32 devkit")?.qty).toBe(2);
+    expect(extendedMessy.find((i) => i.cleanedText === "breadboard 830 points")?.qty).toBe(2);
+    expect(extendedMessy.find((i) => i.cleanedText.includes("2-pin jst"))?.qty).toBe(1);
+    expect(extendedMessy.find((i) => i.cleanedText === "16x2 lcd i2c")?.qty).toBe(2);
+    expect(extendedMessy.find((i) => i.cleanedText === "hc-sr04 ultrasonic")?.qty).toBe(3);
+    expect(extendedMessy.find((i) => i.cleanedText === "dht22")?.qty).toBe(1);
+    expect(extendedMessy.find((i) => i.cleanedText === "220 ohm resistor")?.qty).toBe(2);
   });
 
   // Edge Case 2: Price confidence formula and 45-day stale cap

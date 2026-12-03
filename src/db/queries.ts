@@ -10,6 +10,7 @@ import {
 } from "./schema";
 import { eq, inArray, sql } from "drizzle-orm";
 import { calculateConfidence } from "../core/confidence";
+import { parseBomLine, trigramSimilarity } from "../core/normalize";
 
 export interface CatalogVariantWithFamily {
   id: string;
@@ -86,26 +87,14 @@ export function matchCatalogVariant(
     }
   }
 
-  let text = rawText
-    .toLowerCase()
-    .replace(/^[-*•\u2022]+\s+/, "")
-    .replace(/^(?:\[\s*[x ]?\s*\]\s*)+/i, "")
-    .replace(/^\d+\s*[.)]\s+/, "")
-    .replace(/[\u2013\u2014]/g, "-")
-    .replace(/[\u00D7]/g, "x")
-    .trim();
-  // Strip leading/trailing quantity or metre-length prefixes/suffixes
-  text = text.replace(
-    /^(?:\d+\s*x|\d+(?:\.\d+)?\s*(?:pcs|pc|nos|pieces|items|units?|packs?|m\b|metres?\b|meters?\b)|qty[:=]?\s*\d+)\s+/i,
-    ""
-  );
-  text = text.replace(
-    /[,\s]+(?:x\s*\d+|\d+(?:\.\d+)?\s*(?:pcs|pc|nos|pieces|items|units?|m\b|metres?\b|meters?\b)|qty[:=]?\s*\d+)$/i,
-    ""
-  );
+  const parsedLine = parseBomLine(rawText);
+  const nonLengthHints = (parsedLine.specHint ?? "")
+    .split("·")
+    .map((h) => h.trim())
+    .filter((h) => h && !/^length:/i.test(h) && !/^\d+\s*awg$/i.test(h));
 
-  const normalizedText = text
-    .replace(/\b(\d+(?:\.\d+)?)\s*r\b/gi, "$1 ohm")
+  const combined = [parsedLine.cleanedText, ...nonLengthHints].join(" ");
+  const normalizedText = combined
     .replace(/[^\w\s.-]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -320,6 +309,27 @@ export function matchCatalogVariant(
       confidence: conf,
       method: "alias",
     };
+  }
+
+  // 4. Conservative Trigram Similarity fallback for misspelled inputs (e.g. "ardunio uno" / "capacitve soil")
+  if (normalizedText.length >= 5) {
+    let bestFuzzy: { variant: CatalogVariantWithFamily; sim: number } | null = null;
+    for (const v of catalog) {
+      const candidates = [v.canonicalSlug, v.displayName, ...v.searchAliases];
+      for (const candidate of candidates) {
+        const sim = trigramSimilarity(normalizedText, candidate);
+        if (sim > (bestFuzzy?.sim ?? 0)) {
+          bestFuzzy = { variant: v, sim };
+        }
+      }
+    }
+    if (bestFuzzy && bestFuzzy.sim >= 0.46) {
+      return {
+        variantId: bestFuzzy.variant.id,
+        confidence: Math.round(Math.min(0.84, Math.max(0.58, bestFuzzy.sim)) * 100) / 100,
+        method: "trigram",
+      };
+    }
   }
 
   return { variantId: null, confidence: null, method: null };
