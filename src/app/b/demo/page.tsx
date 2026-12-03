@@ -20,6 +20,10 @@ export const metadata: Metadata = {
 export default function DemoWorkspacePage() {
   const headroomLow = demoSession.budget - demoSession.estimateHigh;
   const headroomHigh = demoSession.budget - demoSession.estimateLow;
+  const budgetFill = Math.min(
+    100,
+    Math.round((demoSession.estimateHigh / demoSession.budget) * 100)
+  );
 
   return (
     <div className="container page">
@@ -37,7 +41,8 @@ export default function DemoWorkspacePage() {
           <p className="eyebrow">BOM workspace / {demoSession.mode}</p>
           <h1>{demoSession.project}</h1>
           <p className="lede" style={{ marginTop: 6, fontSize: 15 }}>
-            7 components · target board {demoSession.board} · budget {inr(demoSession.budget)}
+            {demoSession.itemCount} components · target board {demoSession.board} · budget{" "}
+            {inr(demoSession.budget)}
           </p>
         </div>
         <div className="title-actions">
@@ -66,7 +71,10 @@ export default function DemoWorkspacePage() {
           <div className="bench-head">
             <h2 id="bom-heading">Bill of materials</h2>
             <span className="bench-mapped">
-              <span className="mapped-ok">7 of 7</span> mapped to the demo catalog
+              <span className="mapped-ok">
+                {demoSession.mappedCount} of {demoSession.itemCount}
+              </span>{" "}
+              mapped to the demo catalog
             </span>
           </div>
 

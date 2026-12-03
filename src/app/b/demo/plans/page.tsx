@@ -37,8 +37,8 @@ export default function DemoPlansPage() {
         <p className="eyebrow">Plan comparison / 2 plans</p>
         <h1 className="page-title">Two ways to buy the same list.</h1>
         <p className="lede" style={{ marginTop: 10, maxWidth: 680 }}>
-          Fastest is cheaper only because one item is missing; add it as a second stop to
-          compare like for like. Cheapest covers everything and adds 8 minutes of walking.
+          Fastest is ₹180–200 cheaper only because it leaves the soil sensor out. Cheapest
+          covers all 7 items; the extra stop adds 7 minutes of walking.
         </p>
         <div className="plans-sub">
           <span>{demoSession.project}</span>
@@ -134,7 +134,10 @@ export default function DemoPlansPage() {
               <td className="compare-value">
                 <span>
                   {fastest.coverage}
-                  <span className="compare-sub">1 item missing</span>
+                  <span className="compare-sub">
+                    {fastest.missingItems.length} item
+                    {fastest.missingItems.length === 1 ? "" : "s"} missing
+                  </span>
                 </span>
               </td>
               <td className="compare-value is-best">
@@ -253,8 +256,8 @@ export default function DemoPlansPage() {
         </div>
         <div className="tradeoff-card">
           <strong>Where Cheapest wins</strong>
-          Save ₹60–80 and cover all 7 items. The extra stop is 8 minutes from the first;
-          both are inside the same cluster.
+          Covers all 7 items. The ₹180–200 gap is exactly the missing soil sensor; the second
+          stop adds 7 minutes of walking. Both stops are inside the same cluster.
         </div>
       </div>
 

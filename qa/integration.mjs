@@ -27,7 +27,7 @@ result.workspaceRows = await page.locator("table.bench-table tbody tr").count();
 result.workspaceMatched = await page.locator(".bench-mapped").innerText();
 result.cheapestTotal = await page.locator(".summary-range").innerText();
 result.planLinks = await page.locator(".summary-actions a").count();
-await page.screenshot({ path: "screenshots/integration-workspace-desktop.png" });
+await page.screenshot({ path: "qa/screenshots/integration-workspace-desktop.png" });
 
 await page.goto(`${BASE}/b/${viewId}/plans`, { waitUntil: "networkidle" });
 result.planCards = await page.locator(".plan-card").count();
@@ -36,21 +36,21 @@ result.plansLede = await page.locator(".lede").innerText();
 result.planTotals = await page.locator(".plan-card-total strong").allInnerTexts();
 result.fastestRunHref = await page.locator('a[href*="plan=fastest"]').first().getAttribute("href");
 result.cheapestRunHref = await page.locator('a[href*="plan=cheapest"]').first().getAttribute("href");
-await page.screenshot({ path: "screenshots/integration-plans-desktop.png" });
+await page.screenshot({ path: "qa/screenshots/integration-plans-desktop.png" });
 
 await page.goto(`${BASE}/b/${viewId}/run?plan=fastest`, { waitUntil: "networkidle" });
 result.runTitle = await page.locator("#run-title").innerText();
 result.fastestCoverage = await page.locator(".run-sub").innerText();
 result.fastestMissing = await page.locator(".run-missing").innerText();
 result.fastestStops = await page.locator(".run-stop").count();
-await page.screenshot({ path: "screenshots/integration-run-fastest-desktop.png" });
+await page.screenshot({ path: "qa/screenshots/integration-run-fastest-desktop.png" });
 
 await page.goto(`${BASE}/b/${viewId}/run?plan=cheapest`, { waitUntil: "networkidle" });
 result.runStops = await page.locator(".run-stop").count();
 result.runChecks = await page.locator(".run-check").count();
 result.runTotal = await page.locator(".run-total-value").innerText();
 result.cheapestCoverage = await page.locator(".run-sub").innerText();
-await page.screenshot({ path: "screenshots/integration-run-desktop.png" });
+await page.screenshot({ path: "qa/screenshots/integration-run-desktop.png" });
 
 await page.setViewportSize({ width: 390, height: 844 });
 for (const [name, path] of [
@@ -62,7 +62,7 @@ for (const [name, path] of [
   result[`${name}MobileOverflow`] = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth
   );
-  await page.screenshot({ path: `screenshots/integration-${name}-mobile.png` });
+  await page.screenshot({ path: `qa/screenshots/integration-${name}-mobile.png` });
 }
 
 await page.setViewportSize({ width: 1440, height: 900 });

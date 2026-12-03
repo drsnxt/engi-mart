@@ -61,7 +61,7 @@ for (const theme of ["light", "dark"]) {
     for (const [name, path] of PAGES) {
       await page.goto(BASE + path, { waitUntil: "networkidle" });
       const actual = await page.evaluate(() => document.documentElement.dataset.theme);
-      const file = `screenshots/${theme}-${name}-${sizeName}.png`;
+      const file = `qa/screenshots/${theme}-${name}-${sizeName}.png`;
       await page.screenshot({ path: file });
       result.screenshots.push(file);
       await inspect(page, `${theme}/${sizeName}/${name}`);
@@ -111,7 +111,7 @@ for (const theme of ["light", "dark"]) {
     result[`${theme}-${name}-status`] = response?.status();
     await inspect(page, `${theme}/dynamic/${name}`);
     if (theme === "dark" || name === "dynamic-workspace") {
-      const file = `screenshots/${theme}-${name}-desktop.png`;
+      const file = `qa/screenshots/${theme}-${name}-desktop.png`;
       await page.screenshot({ path: file });
       result.screenshots.push(file);
     }

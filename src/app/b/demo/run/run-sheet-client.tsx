@@ -12,7 +12,14 @@ import {
   Share2,
   Sun,
 } from "lucide-react";
-import { demoSession, inr, priceBand, runStops } from "@/lib/mock-data";
+import {
+  demoSession,
+  inr,
+  planRuns,
+  plans,
+  priceBand,
+  type PlanKey,
+} from "@/lib/mock-data";
 
 const WhatsAppIcon = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -29,12 +36,14 @@ const WhatsAppIcon = () => (
   </svg>
 );
 
-export function RunSheetClient() {
+export function RunSheetClient({ planKey }: { planKey: PlanKey }) {
   const [highContrast, setHighContrast] = useState(false);
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [shareNote, setShareNote] = useState("");
 
-  const allItems = useMemo(() => runStops.flatMap((stop) => stop.items), []);
+  const plan = plans.find((candidate) => candidate.key === planKey)!;
+  const stops = planRuns[planKey];
+  const allItems = useMemo(() => stops.flatMap((stop) => stop.items), [stops]);
   const totals = useMemo(() => {
     const picked = allItems.filter((item) => checked[item.id]);
     return {
@@ -45,6 +54,7 @@ export function RunSheetClient() {
   }, [allItems, checked]);
 
   const allChecked = allItems.length > 0 && allItems.every((item) => checked[item.id]);
+  const estimateBand = `${inr(plan.totalLow)}–${inr(plan.totalHigh).replace("₹", "")}`;
 
   function toggle(id: string) {
     setChecked((current) => ({ ...current, [id]: !current[id] }));
@@ -52,10 +62,12 @@ export function RunSheetClient() {
 
   function shareOnWhatsApp() {
     const message = [
-      "ENGI-MART demo run sheet: Smart Plant Watering",
-      `Est. ${inr(demoSession.estimateLow)}–${inr(demoSession.estimateHigh).replace("₹", "")} · ${demoSession.stops} stops · ${demoSession.itemCount} items`,
-      "1. Om Electronics — Silver Tool Complex, 1st floor #14",
-      "2. Sai Sensors — Golcha Market, ground floor #7",
+      `ENGI-MART demo run sheet: ${demoSession.project} (${plan.name} plan)`,
+      `Est. ${estimateBand} · ${plan.shops} stop${plan.shops === 1 ? "" : "s"} · ${allItems.length} items`,
+      ...stops.map(
+        (stop, index) =>
+          `${index + 1}. ${stop.shop} — ${stop.building}, ${stop.floor} ${stop.stall}`
+      ),
       `Demo sheet: ${typeof window !== "undefined" ? window.location.href : ""}`,
       "Prices are illustrative, not real shop quotes.",
     ].join("\n");
@@ -72,6 +84,18 @@ export function RunSheetClient() {
             <ArrowLeft size={12} aria-hidden="true" /> Bench sheet
           </Link>
           <div className="run-toolbar">
+            <Link
+              href="/b/demo/run?plan=fastest"
+              className={`btn btn-sm ${planKey === "fastest" ? "btn-primary" : "btn-quiet"}`}
+            >
+              Fastest
+            </Link>
+            <Link
+              href="/b/demo/run?plan=cheapest"
+              className={`btn btn-sm ${planKey === "cheapest" ? "btn-primary" : "btn-quiet"}`}
+            >
+              Cheapest
+            </Link>
             <button
               type="button"
               className="btn btn-quiet btn-sm"
@@ -107,16 +131,19 @@ export function RunSheetClient() {
               {demoSession.project}
             </h1>
             <div className="run-sub">
-              <span>7 items · 2 shops</span>
+              <span>
+                {plan.name} · {plan.coverage} items
+              </span>
+              <span>
+                {allItems.length} items · {plan.shops} shop{plan.shops === 1 ? "" : "s"}
+              </span>
               <span>target {demoSession.board}</span>
               <span>read-only demo</span>
             </div>
             <div className="run-head-metrics">
               <div>
                 <span className="run-metric-label">Est. basket</span>
-                <span className="run-metric-value">
-                  {inr(demoSession.estimateLow)}–{inr(demoSession.estimateHigh).replace("₹", "")}
-                </span>
+                <span className="run-metric-value">{estimateBand}</span>
               </div>
               <div>
                 <span className="run-metric-label">Budget</span>
@@ -124,19 +151,25 @@ export function RunSheetClient() {
               </div>
               <div>
                 <span className="run-metric-label">Walking</span>
-                <span className="run-metric-value">{demoSession.walkingMinutes} min</span>
+                <span className="run-metric-value">{plan.walkingMinutes} min</span>
               </div>
               <div>
                 <span className="run-metric-label">Confidence</span>
                 <span className="run-metric-value" style={{ color: "var(--accent)" }}>
-                  {demoSession.confidence}%
+                  {plan.confidence}%
                 </span>
               </div>
             </div>
+            {plan.missingItems.length > 0 ? (
+              <p className="run-missing">
+                Missing: {plan.missingItems.map((item) => item.name).join(", ")}. Add a
+                second stop or order online.
+              </p>
+            ) : null}
           </header>
 
           <div className="run-stops">
-            {runStops.map((stop) => (
+            {stops.map((stop) => (
               <section className="run-stop" key={stop.id} aria-labelledby={`stop-${stop.id}`}>
                 <div className="stop-head">
                   <span className="stop-num" aria-hidden="true">
@@ -191,7 +224,7 @@ export function RunSheetClient() {
           <div
             className="run-total"
             aria-live="polite"
-            aria-label={`Checked ${totals.count} of 7 items, ${inr(totals.low)} to ${inr(totals.high)}`}
+            aria-label={`Checked ${totals.count} of ${allItems.length} items, ${inr(totals.low)} to ${inr(totals.high)}`}
           >
             <div>
               <span className="run-total-label">
@@ -199,13 +232,15 @@ export function RunSheetClient() {
               </span>
               <span className="run-total-value">
                 {totals.count === 0
-                  ? `Est. ${inr(demoSession.estimateLow)}–${inr(demoSession.estimateHigh).replace("₹", "")}`
+                  ? `Est. ${estimateBand}`
                   : `${inr(totals.low)}–${inr(totals.high).replace("₹", "")}`}
               </span>
             </div>
             <div className="run-total-right">
               <span>BUDGET {inr(demoSession.budget)}</span>
-              <span>{allChecked ? "LIST COMPLETE" : `${7 - totals.count} REMAIN`}</span>
+              <span>
+                {allChecked ? "LIST COMPLETE" : `${allItems.length - totals.count} REMAIN`}
+              </span>
             </div>
           </div>
 
@@ -233,8 +268,10 @@ export function RunSheetClient() {
             </p>
             <p>
               <Clock3 size={10} aria-hidden="true" style={{ display: "inline", marginRight: 3 }} />
-              Suggested order: Om Electronics 1st, then Sai Sensors. Both in the Silver Tool
-              / Golcha cluster.
+              Suggested order: {stops.map((stop) => stop.shop).join(" → ")}.{" "}
+              {plan.shops === 1
+                ? "The stop is inside the Silver Tool Complex."
+                : "Both sit in the Silver Tool / Golcha cluster."}
             </p>
             {shareNote ? (
               <p role="status" className="mono" style={{ color: "var(--accent)" }}>
