@@ -172,14 +172,33 @@ export function RunSheetClient({
   const allChecked = totalAllocated > 0 && totals.count === totalAllocated;
   const subsParam = allowSubstitutes ? "&subs=1" : "";
 
+  function triggerCleanPrint() {
+    const prevTitle = document.title;
+    document.title = `${session.title} — ENGI-MART Shopping Sheet`;
+    const restore = () => {
+      document.title = prevTitle;
+      window.removeEventListener("afterprint", restore);
+    };
+    window.addEventListener("afterprint", restore);
+    window.print();
+    window.setTimeout(restore, 1500);
+  }
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const sp = new URLSearchParams(window.location.search);
     if (sp.get("print") === "1") {
-      const t = window.setTimeout(() => window.print(), 250);
+      const t = window.setTimeout(() => {
+        const prevTitle = document.title;
+        document.title = `${session.title} — ENGI-MART Shopping Sheet`;
+        window.print();
+        window.setTimeout(() => {
+          document.title = prevTitle;
+        }, 1500);
+      }, 250);
       return () => window.clearTimeout(t);
     }
-  }, []);
+  }, [session.title]);
 
   function toggleItem(bomItemId: string) {
     setChecked((prev) => {
@@ -346,7 +365,7 @@ export function RunSheetClient({
             <button
               type="button"
               className="btn btn-quiet btn-sm"
-              onClick={() => window.print()}
+              onClick={triggerCleanPrint}
             >
               <Printer size={13} aria-hidden="true" />
               Print / PDF
@@ -818,7 +837,7 @@ export function RunSheetClient({
             <button
               type="button"
               className="btn btn-quiet"
-              onClick={() => window.print()}
+              onClick={triggerCleanPrint}
             >
               <Printer size={14} aria-hidden="true" />
               Save / Print PDF
@@ -871,6 +890,15 @@ export function RunSheetClient({
 
       {/* Dedicated structured shopping list layout rendered exclusively for Print / Save PDF */}
       <section className="pdf-sheet" aria-label="Printable shopping list">
+        <table className="pdf-page-frame" role="presentation">
+          <thead>
+            <tr>
+              <td className="pdf-page-pad" />
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="pdf-page-body">
         <header className="pdf-header">
           <div>
             <p className="pdf-kicker">
@@ -1034,6 +1062,15 @@ export function RunSheetClient({
             reports. Verify part numbers, voltages, and final counter pricing before paying.
           </p>
         </footer>
+              </td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <td className="pdf-page-pad" />
+            </tr>
+          </tfoot>
+        </table>
       </section>
     </div>
   );
